@@ -104,22 +104,26 @@ def send_match_email(lost_item, found_item):
         return False
 
 
+def norm_type(val):
+    return (val or "").strip().lower()
+
+
 def items_match(lost_item, found_item):
     l_title = (lost_item.title or "").lower().strip()
     f_title = (found_item.title or "").lower().strip()
     l_loc = (lost_item.location or "").lower().strip()
     f_loc = (found_item.location or "").lower().strip()
+    l_cat = (lost_item.category or "").lower().strip()
+    f_cat = (found_item.category or "").lower().strip()
 
     title_match = bool(l_title and f_title and (l_title in f_title or f_title in l_title))
-    cat_loc_match = (lost_item.category == found_item.category) and bool(
-        l_loc and f_loc and (l_loc in f_loc or f_loc in l_loc)
-    )
+    cat_loc_match = bool(l_cat and l_cat == f_cat and l_loc and f_loc and (l_loc in f_loc or f_loc in l_loc))
     return title_match or cat_loc_match
 
 
 def find_live_matches(all_items):
-    lost_items = [i for i in all_items if i.item_type == "Lost" and i.status == "Open"]
-    found_items = [i for i in all_items if i.item_type == "Found" and i.status == "Open"]
+    lost_items = [i for i in all_items if norm_type(i.item_type) == "lost" and norm_type(i.status) == "open"]
+    found_items = [i for i in all_items if norm_type(i.item_type) == "found" and norm_type(i.status) == "open"]
     matches = []
     for lost in lost_items:
         for found in found_items:
@@ -144,7 +148,7 @@ def inject_global_context():
 @app.route("/")
 def index():
     q = request.args.get("q", "").strip()
-    item_type = request.args.get("type", "").strip()
+    item_type = request.args.get("type", "").strip().lower()
     category = request.args.get("category", "").strip()
 
     query = Item.query
@@ -159,8 +163,8 @@ def index():
                 Item.posted_by.ilike(like_q),
             )
         )
-    if item_type in {"Lost", "Found"}:
-        query = query.filter(Item.item_type == item_type)
+    if item_type in {"lost", "found"}:
+        query = query.filter(db.func.lower(Item.item_type) == item_type)
     if category and category != "All":
         query = query.filter(Item.category == category)
 
@@ -171,7 +175,7 @@ def index():
         items=items,
         categories=categories,
         q=q,
-        selected_type=item_type,
+        selected_type=request.args.get("type", "").strip(),
         selected_category=category,
     )
 
@@ -180,7 +184,8 @@ def index():
 def post_item():
     categories = ["ID Card", "Electronics", "Books & Notes", "Bag & Wallet", "Keys", "Other"]
     if request.method == "POST":
-        item_type = request.form.get("item_type", "").strip()
+        raw_type = request.form.get("item_type", "").strip().lower()
+        item_type = "Found" if raw_type == "found" else "Lost" if raw_type == "lost" else ""
         title = request.form.get("title", "").strip()
         category = request.form.get("category", "").strip()
         location = request.form.get("location", "").strip()
@@ -219,10 +224,10 @@ def post_item():
         db.session.add(new_item)
         db.session.commit()
 
-        opposite_type = "Found" if item_type == "Lost" else "Lost"
+        opposite_type = "found" if item_type == "Lost" else "lost"
         open_opposites = Item.query.filter(
-            Item.item_type == opposite_type,
-            Item.status == "Open",
+            db.func.lower(Item.item_type) == opposite_type,
+            db.func.lower(Item.status) == "open",
         ).all()
 
         matched_opposites = []
