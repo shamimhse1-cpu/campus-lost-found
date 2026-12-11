@@ -1,9 +1,8 @@
 import base64
 import io
 import os
-import smtplib
 from datetime import datetime
-from email.message import EmailMessage
+from urllib.parse import quote
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
 from PIL import Image
@@ -68,40 +67,22 @@ def is_email_address(text):
     return "@" in value and "." in value.split("@")[-1]
 
 
-def send_match_email(lost_item, found_item):
+def build_mailto_link(lost_item, found_item):
     recipient = (lost_item.contact_info or "").strip()
-    sender_email = os.environ.get("MAIL_USERNAME", "").strip()
-    sender_password = os.environ.get("MAIL_APP_PASSWORD", "").strip()
-
-    if not is_email_address(recipient) or not sender_email or not sender_password:
-        return False
-
-    msg = EmailMessage()
-    msg["Subject"] = f"Campus Lost & Found Match Alert: {found_item.title}"
-    msg["From"] = sender_email
-    msg["To"] = recipient
-    msg.set_content(
+    if not is_email_address(recipient):
+        return None
+    subject = quote(f"Campus Lost & Found Match: {found_item.title}")
+    body = quote(
         f"Hello {lost_item.posted_by},\n\n"
-        f"Good news! A found item matching your lost report ('{lost_item.title}') has been posted on Campus Lost & Found.\n\n"
-        f"--- Found Item Details ---\n"
-        f"Title: {found_item.title}\n"
+        f"A found item matching your lost report ('{lost_item.title}') has been posted.\n\n"
+        f"Found Item: {found_item.title}\n"
         f"Category: {found_item.category}\n"
-        f"Found Location: {found_item.location}\n"
+        f"Location: {found_item.location}\n"
         f"Description: {found_item.description}\n"
         f"Found By: {found_item.posted_by}\n"
-        f"Contact Info: {found_item.contact_info}\n\n"
-        f"Please reach out to the finder to verify and collect your item.\n"
-        f"- Campus Lost & Found Team"
+        f"Contact: {found_item.contact_info}\n"
     )
-
-    try:
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=8) as smtp:
-            smtp.login(sender_email, sender_password)
-            smtp.send_message(msg)
-        return True
-    except Exception as e:
-        print("Email send failed:", e)
-        return False
+    return f"mailto:{recipient}?subject={subject}&body={body}"
 
 
 def norm_type(val):
@@ -128,7 +109,11 @@ def find_live_matches(all_items):
     for lost in lost_items:
         for found in found_items:
             if items_match(lost, found):
-                matches.append({"lost": lost, "found": found})
+                matches.append({
+                    "lost": lost,
+                    "found": found,
+                    "mailto_url": build_mailto_link(lost, found),
+                })
     return matches
 
 
@@ -231,26 +216,17 @@ def post_item():
         ).all()
 
         matched_opposites = []
-        emails_sent = 0
         for opp in open_opposites:
             lost_obj = new_item if new_item.item_type == "Lost" else opp
             found_obj = opp if new_item.item_type == "Lost" else new_item
             if items_match(lost_obj, found_obj):
                 matched_opposites.append((lost_obj, found_obj))
-                if send_match_email(lost_obj, found_obj):
-                    emails_sent += 1
 
         if matched_opposites:
-            if emails_sent > 0:
-                flash(
-                    f"Match found! Notification bell updated and email sent to {matched_opposites[0][0].contact_info}.",
-                    "info",
-                )
-            else:
-                flash(
-                    "Match found! Check the Notification Bell at the top for full Found item details.",
-                    "info",
-                )
+            flash(
+                "Match found! Check the Notification Bell at the top for full Found item details.",
+                "info",
+            )
         else:
             flash("Item posted successfully!", "success")
 
