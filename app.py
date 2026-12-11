@@ -123,6 +123,16 @@ def post_item():
                 flash("Only PNG, JPG, JPEG, GIF, and WEBP images are allowed.", "danger")
                 return render_template("post_item.html", categories=categories)
 
+        opposite_type = "Found" if item_type == "Lost" else "Lost"
+        matched_items = Item.query.filter(
+            Item.item_type == opposite_type,
+            Item.status == "Open",
+            db.or_(
+                Item.title.ilike(f"%{title}%"),
+                db.and_(Item.category == category, Item.location.ilike(f"%{location}%")),
+            ),
+        ).all()
+
         new_item = Item(
             item_type=item_type,
             title=title,
@@ -136,7 +146,15 @@ def post_item():
         )
         db.session.add(new_item)
         db.session.commit()
-        flash("Item posted successfully!", "success")
+
+        if matched_items:
+            first_match = matched_items[0]
+            flash(
+                f"Match Alert! '{first_match.title}' ({first_match.item_type}) was already posted at {first_match.location}. Contact: {first_match.contact_info}",
+                "info",
+            )
+        else:
+            flash("Item posted successfully!", "success")
         return redirect(url_for("index"))
 
     return render_template("post_item.html", categories=categories)
