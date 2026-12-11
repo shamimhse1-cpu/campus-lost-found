@@ -1,7 +1,16 @@
 import os
 import uuid
 from datetime import datetime
-from flask import Flask, flash, redirect, render_template, request, send_from_directory, session, url_for
+from flask import (
+    Flask,
+    flash,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    session,
+    url_for,
+)
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.utils import secure_filename
 
@@ -56,6 +65,11 @@ def allowed_file(filename):
 @app.context_processor
 def inject_admin_status():
     return {"is_admin": bool(session.get("is_admin"))}
+
+
+@app.route("/uploads/<path:filename>")
+def uploaded_file(filename):
+    return send_from_directory(app.config["UPLOAD_FOLDER"], filename)
 
 
 @app.route("/")
