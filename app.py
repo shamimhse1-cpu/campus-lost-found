@@ -131,14 +131,24 @@ def post_item():
                 return render_template("post_item.html", categories=categories)
 
         opposite_type = "Found" if item_type == "Lost" else "Lost"
-        matched_items = Item.query.filter(
+        clean_title = title.lower().strip()
+        clean_location = location.lower().strip()
+
+        existing_opposite_items = Item.query.filter(
             Item.item_type == opposite_type,
             Item.status == "Open",
-            db.or_(
-                Item.title.ilike(f"%{title}%"),
-                db.and_(Item.category == category, Item.location.ilike(f"%{location}%")),
-            ),
         ).all()
+
+        matched_items = []
+        for ex in existing_opposite_items:
+            ex_title = (ex.title or "").lower().strip()
+            ex_location = (ex.location or "").lower().strip()
+            title_match = bool(clean_title and ex_title and (clean_title in ex_title or ex_title in clean_title))
+            cat_loc_match = (ex.category == category) and bool(
+                clean_location and ex_location and (clean_location in ex_location or ex_location in clean_location)
+            )
+            if title_match or cat_loc_match:
+                matched_items.append(ex)
 
         new_item = Item(
             item_type=item_type,
@@ -162,6 +172,7 @@ def post_item():
             )
         else:
             flash("Item posted successfully!", "success")
+
         return redirect(url_for("index"))
 
     return render_template("post_item.html", categories=categories)
