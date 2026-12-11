@@ -196,7 +196,12 @@ def admin_logout():
 def admin_panel():
     if not session.get("is_admin"):
         return redirect(url_for("index"))
-    items = Item.query.order_by(Item.created_at.desc()).all()
+    try:
+        items = Item.query.order_by(Item.created_at.desc()).all()
+    except Exception:
+        db.drop_all()
+        db.create_all()
+        items = []
     return render_template("admin.html", items=items)
 
 

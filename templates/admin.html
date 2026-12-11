@@ -3,121 +3,124 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Admin Dashboard - Campus Lost & Found</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230d6efd'/><circle cx='44' cy='44' r='22' fill='none' stroke='white' stroke-width='9'/><line x1='60' y1='60' x2='80' y2='80' stroke='white' stroke-width='9' stroke-linecap='round'/></svg>" />
+  <title>Admin Panel - Campus Lost &amp; Found</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%230d6efd'%3E%3Cpath d='M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z'/%3E%3C/svg%3E"
+  />
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <style>
+    body {
+      background-color: #f6f8fa;
+    }
+    .thumb-img {
+      width: 64px;
+      height: 48px;
+      object-fit: cover;
+      border-radius: 4px;
+    }
+  </style>
 </head>
-<body class="bg-light">
-  <nav class="navbar navbar-dark bg-dark mb-4 shadow-sm">
+<body>
+  <nav class="navbar navbar-dark bg-dark py-3">
     <div class="container">
-      <a class="navbar-brand fw-bold fs-6" href="{{ url_for('index') }}">Campus Lost & Found &mdash; Admin</a>
+      <a class="navbar-brand fw-bold" href="{{ url_for('index') }}">Campus Lost &amp; Found</a>
       <div class="d-flex gap-2">
-        <a class="btn btn-primary btn-sm px-3" href="{{ url_for('post_item') }}">+ Report Lost / Found</a>
-        {% if is_admin %}
-          <a class="btn btn-outline-light btn-sm" href="{{ url_for('admin_panel') }}">Admin Panel</a>
-          <a class="btn btn-outline-warning btn-sm" href="{{ url_for('admin_logout') }}">Logout</a>
-        {% endif %}
+        <a class="btn btn-outline-light btn-sm" href="{{ url_for('index') }}">Home</a>
+        <a class="btn btn-primary btn-sm" href="{{ url_for('post_item') }}">+ Report Item</a>
+        <a class="btn btn-outline-warning btn-sm" href="{{ url_for('admin_logout') }}">Logout</a>
       </div>
     </div>
   </nav>
 
-  <div class="container pb-5">
+  <div class="container my-4">
     {% with messages = get_flashed_messages(with_categories=true) %}
-      {% for category, message in messages %}
-        <div class="alert alert-{{ category }} small">{{ message }}</div>
-      {% endfor %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+            {{ message }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+          </div>
+        {% endfor %}
+      {% endif %}
     {% endwith %}
 
-    <div class="row g-3 mb-4">
-      <div class="col-md-4">
-        <div class="card border-0 shadow-sm">
-          <div class="card-body py-3">
-            <div class="text-muted small">Total Reports</div>
-            <h4 class="mb-0">{{ total_count }}</h4>
-          </div>
-        </div>
-      </div>
-      <div class="col-md-4">
-        <div class="card border-0 shadow-sm">
-          <div class="card-body py-3">
-            <div class="text-muted small">Open Items</div>
-            <h4 class="mb-0 text-warning">{{ open_count }}</h4>
-          </div>
-        </div>
-      </div>
-      <div class="col-md-4">
-        <div class="card border-0 shadow-sm">
-          <div class="card-body py-3">
-            <div class="text-muted small">Resolved Items</div>
-            <h4 class="mb-0 text-success">{{ resolved_count }}</h4>
-          </div>
-        </div>
-      </div>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h4 class="mb-0">Admin Panel</h4>
+      <span class="badge bg-dark">Total Items: {{ items|length }}</span>
     </div>
 
-    <div class="card border-0 shadow-sm">
-      <div class="card-body">
-        <h6 class="mb-3">Manage All Items</h6>
-        <div class="table-responsive">
-          <table class="table table-hover align-middle small mb-0">
-            <thead class="table-light">
+    <div class="card shadow-sm">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Image</th>
+              <th>Type</th>
+              <th>Title</th>
+              <th>Category &amp; Location</th>
+              <th>Posted By</th>
+              <th>Status</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in items %}
               <tr>
-                <th>Type</th>
-                <th>Item</th>
-                <th>Location</th>
-                <th>Posted By</th>
-                <th>Contact</th>
-                <th>Status</th>
-                <th class="text-end">Actions</th>
+                <td>
+                  {% if item.image_data %}
+                    <img src="{{ item.image_data }}" alt="{{ item.title }}" class="thumb-img" />
+                  {% else %}
+                    <span class="text-muted small">No Image</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <span class="badge {% if item.item_type == 'Found' %}bg-success{% else %}bg-danger{% endif %}">
+                    {{ item.item_type|upper }}
+                  </span>
+                </td>
+                <td>
+                  <div class="fw-semibold">{{ item.title }}</div>
+                  <div class="small text-muted">{{ item.description }}</div>
+                </td>
+                <td class="small">
+                  <div>{{ item.category }}</div>
+                  <div class="text-muted">{{ item.location }}</div>
+                </td>
+                <td class="small">
+                  <div>{{ item.posted_by }}</div>
+                  <div class="text-muted">{{ item.contact_info }}</div>
+                </td>
+                <td>
+                  <span class="badge {% if item.status == 'Open' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+                    {{ item.status }}
+                  </span>
+                </td>
+                <td class="text-end">
+                  <div class="d-inline-flex gap-1">
+                    <form method="POST" action="{{ url_for('resolve_item', item_id=item.id) }}">
+                      <button type="submit" class="btn btn-outline-success btn-sm">
+                        {% if item.status == 'Open' %}Mark Resolved{% else %}Reopen{% endif %}
+                      </button>
+                    </form>
+                    <form method="POST" action="{{ url_for('delete_item', item_id=item.id) }}" onsubmit="return confirm('Delete this item?');">
+                      <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+                    </form>
+                  </div>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {% for item in items %}
-                <tr>
-                  <td>
-                    <span class="badge {% if item.item_type == 'lost' %}bg-danger{% else %}bg-success{% endif %}">
-                      {{ 'LOST' if item.item_type == 'lost' else 'FOUND' }}
-                    </span>
-                  </td>
-                  <td>
-                    <strong>{{ item.title }}</strong><br />
-                    <span class="text-muted">{{ item.category }}</span>
-                  </td>
-                  <td>{{ item.location }}</td>
-                  <td>{{ item.posted_by }}</td>
-                  <td>{{ item.contact_info }}</td>
-                  <td>
-                    <span class="badge {% if item.status == 'open' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
-                      {{ 'Open' if item.status == 'open' else 'Resolved' }}
-                    </span>
-                  </td>
-                  <td class="text-end">
-                    <div class="d-inline-flex gap-1">
-                      {% if item.status == 'open' %}
-                        <form method="POST" action="{{ url_for('resolve_item', item_id=item.id) }}">
-                          <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2">Resolve</button>
-                        </form>
-                      {% else %}
-                        <form method="POST" action="{{ url_for('reopen_item', item_id=item.id) }}">
-                          <button type="submit" class="btn btn-outline-warning btn-sm py-0 px-2 text-dark">Reopen</button>
-                        </form>
-                      {% endif %}
-                      <form method="POST" action="{{ url_for('delete_item', item_id=item.id) }}" onsubmit="return confirm('Delete this item permanently?');">
-                        <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">Delete</button>
-                      </form>
-                    </div>
-                  </td>
-                </tr>
-              {% else %}
-                <tr>
-                  <td colspan="7" class="text-center text-muted py-4">No items in database.</td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
+            {% else %}
+              <tr>
+                <td colspan="7" class="text-center py-4 text-muted">No items found.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
       </div>
     </div>
   </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>
