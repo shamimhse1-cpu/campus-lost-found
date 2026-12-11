@@ -12,8 +12,11 @@
     <div class="container">
       <a class="navbar-brand fw-bold fs-6" href="{{ url_for('index') }}">Campus Lost & Found &mdash; Admin</a>
       <div class="d-flex gap-2">
-        <a class="btn btn-outline-light btn-sm" href="{{ url_for('index') }}">Public View</a>
-        <a class="btn btn-danger btn-sm" href="{{ url_for('admin_logout') }}">Admin Logout</a>
+        <a class="btn btn-primary btn-sm px-3" href="{{ url_for('post_item') }}">+ Report Lost / Found</a>
+        {% if is_admin %}
+          <a class="btn btn-outline-light btn-sm" href="{{ url_for('admin_panel') }}">Admin Panel</a>
+          <a class="btn btn-outline-warning btn-sm" href="{{ url_for('admin_logout') }}">Logout</a>
+        {% endif %}
       </div>
     </div>
   </nav>

@@ -17,7 +17,7 @@ from werkzeug.utils import secure_filename
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "campus-lost-found-secret"
 app.config["ADMIN_PASSWORD"] = "admin123"
-app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config["ADMIN_SECRET_KEY"] = "campus-admin-2026"
 
 if os.environ.get("VERCEL"):
     app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:////tmp/lost_found_public.db"
@@ -74,6 +74,10 @@ def uploaded_file(filename):
 
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
+    secret_key = request.args.get("key", "") or request.form.get("key", "")
+    if secret_key != app.config["ADMIN_SECRET_KEY"] and not session.get("is_admin"):
+        return redirect(url_for("index"))
+
     if request.method == "POST":
         password = request.form.get("password", "")
         if password == app.config["ADMIN_PASSWORD"]:
@@ -81,7 +85,7 @@ def admin_login():
             flash("Logged in as Admin.", "success")
             return redirect(url_for("admin_panel"))
         flash("Invalid admin password.", "danger")
-        return redirect(url_for("admin_login"))
+        return redirect(url_for("admin_login", key=app.config["ADMIN_SECRET_KEY"]))
 
     return render_template("admin_login.html")
 
