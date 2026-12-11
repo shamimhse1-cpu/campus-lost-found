@@ -86,7 +86,7 @@
             <div class="card h-100 shadow-sm">
               {% if item.image_filename %}
                 <img
-                  src="{{ url_for('static', filename='uploads/' + item.image_filename) }}"
+                  src="{{ url_for('uploaded_file', filename=item.image_filename) }}"
                   class="card-img-top item-img"
                   alt="{{ item.title }}"
                 />
