@@ -10,6 +10,7 @@
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%230d6efd'%3E%3Cpath d='M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z'/%3E%3C/svg%3E"
   />
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
   <style>
     body {
       background-color: #f6f8fa;
@@ -19,14 +20,66 @@
       object-fit: cover;
       width: 100%;
     }
+    .notif-dropdown {
+      width: 340px;
+      max-width: 90vw;
+      max-height: 360px;
+      overflow-y: auto;
+    }
   </style>
 </head>
 <body>
   <nav class="navbar navbar-dark bg-dark py-3">
     <div class="container">
       <a class="navbar-brand fw-bold" href="{{ url_for('index') }}">Campus Lost &amp; Found</a>
-      <div class="d-flex gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <div class="dropdown">
+          <button
+            class="btn btn-outline-light btn-sm position-relative"
+            type="button"
+            data-bs-toggle="dropdown"
+            aria-expanded="false"
+            title="Match Notifications"
+          >
+            <i class="bi bi-bell-fill"></i>
+            {% if live_matches %}
+              <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+                {{ live_matches|length }}
+              </span>
+            {% endif %}
+          </button>
+          <div class="dropdown-menu dropdown-menu-end shadow notif-dropdown p-0">
+            <div class="px-3 py-2 border-bottom bg-light fw-semibold small d-flex justify-content-between">
+              <span>Match Notifications</span>
+              <span class="badge bg-primary">{{ live_matches|length }}</span>
+            </div>
+            {% if live_matches %}
+              {% for m in live_matches %}
+                <div class="p-3 border-bottom small">
+                  <div class="fw-bold text-primary mb-1">
+                    To: {{ m.lost.posted_by }} ({{ m.lost.contact_info }})
+                  </div>
+                  <div class="text-dark">
+                    Your lost <strong>{{ m.lost.title }}</strong> matches a <strong>FOUND</strong> item!
+                  </div>
+                  <div class="bg-light rounded p-2 mt-1 text-secondary">
+                    <div><strong>Found Item:</strong> {{ m.found.title }} ({{ m.found.category }})</div>
+                    <div><strong>Location:</strong> {{ m.found.location }}</div>
+                    <div><strong>Details:</strong> {{ m.found.description }}</div>
+                    <div><strong>Finder:</strong> {{ m.found.posted_by }} &bull; <strong>Contact:</strong> {{ m.found.contact_info }}</div>
+                  </div>
+                </div>
+              {% endfor %}
+            {% else %}
+              <div class="p-3 text-center text-muted small">
+                No match notifications yet.
+              </div>
+            {% endif %}
+          </div>
+        </div>
+
         <a class="btn btn-primary btn-sm px-3" href="{{ url_for('post_item') }}">+ Report Lost / Found</a>
+
         {% if is_admin %}
           <a class="btn btn-outline-light btn-sm" href="{{ url_for('admin_panel') }}">Admin Panel</a>
           <a class="btn btn-outline-warning btn-sm" href="{{ url_for('admin_logout') }}">Logout</a>
@@ -39,7 +92,7 @@
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
         {% for category, message in messages %}
-          <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+          <div class="alert alert-{{ category }} alert-dismissible fade show shadow-sm auto-fade" role="alert">
             {{ message }}
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
           </div>
@@ -84,7 +137,7 @@
         {% for item in items %}
           <div class="col-md-4">
             <div class="card h-100 shadow-sm">
-             {% if item.image_data %}
+              {% if item.image_data %}
                 <img
                   src="{{ item.image_data }}"
                   class="card-img-top item-img"
@@ -136,11 +189,11 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script>
     setTimeout(() => {
-      document.querySelectorAll('.alert-dismissible').forEach((el) => {
+      document.querySelectorAll('.auto-fade').forEach((el) => {
         const alert = bootstrap.Alert.getOrCreateInstance(el);
         alert.close();
       });
-    }, 6000);
+    }, 5000);
   </script>
 </body>
 </html>
