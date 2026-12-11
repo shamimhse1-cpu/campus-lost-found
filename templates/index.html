@@ -84,9 +84,9 @@
         {% for item in items %}
           <div class="col-md-4">
             <div class="card h-100 shadow-sm">
-              {% if item.image_filename %}
+             {% if item.image_data %}
                 <img
-                  src="{{ url_for('uploaded_file', filename=item.image_filename) }}"
+                  src="{{ item.image_data }}"
                   class="card-img-top item-img"
                   alt="{{ item.title }}"
                 />

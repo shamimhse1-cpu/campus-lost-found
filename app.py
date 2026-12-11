@@ -1,18 +1,10 @@
+import base64
+import io
 import os
-import uuid
 from datetime import datetime
-from flask import (
-    Flask,
-    flash,
-    redirect,
-    render_template,
-    request,
-    send_from_directory,
-    session,
-    url_for,
-)
+from flask import Flask, flash, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
-from werkzeug.utils import secure_filename
+from PIL import Image
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "campus-lost-found-secret"
@@ -24,30 +16,26 @@ ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
 
 if os.environ.get("VERCEL"):
     DB_PATH = "/tmp/campus_lost_found.db"
-    UPLOAD_FOLDER = "/tmp/uploads"
 else:
     DB_PATH = os.path.join(BASE_DIR, "campus_lost_found.db")
-    UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads")
 
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{DB_PATH}"
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 
 db = SQLAlchemy(app)
 
 
 class Item(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    item_type = db.Column(db.String(20), nullable=False)  # Lost or Found
+    item_type = db.Column(db.String(20), nullable=False)
     title = db.Column(db.String(120), nullable=False)
     category = db.Column(db.String(60), nullable=False)
     location = db.Column(db.String(120), nullable=False)
     description = db.Column(db.Text, nullable=False)
     posted_by = db.Column(db.String(100), nullable=False)
     contact_info = db.Column(db.String(120), nullable=False)
-    image_filename = db.Column(db.String(255), nullable=True)
-    status = db.Column(db.String(20), nullable=False, default="Open")  # Open or Resolved
+    image_data = db.Column(db.Text, nullable=True)  # Base64 Data URI
+    status = db.Column(db.String(20), nullable=False, default="Open")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -62,14 +50,20 @@ def allowed_file(filename):
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
 
 
+def encode_image_to_base64(file_storage):
+    img = Image.open(file_storage.stream)
+    if img.mode in ("RGBA", "P"):
+        img = img.convert("RGB")
+    img.thumbnail((600, 600))
+    buffer = io.BytesIO()
+    img.save(buffer, format="JPEG", quality=75, optimize=True)
+    encoded = base64.b64encode(buffer.getvalue()).decode("utf-8")
+    return f"data:image/jpeg;base64,{encoded}"
+
+
 @app.context_processor
 def inject_admin_status():
     return {"is_admin": bool(session.get("is_admin"))}
-
-
-@app.route("/uploads/<path:filename>")
-def uploaded_file(filename):
-    return send_from_directory(app.config["UPLOAD_FOLDER"], filename)
 
 
 @app.route("/")
@@ -124,15 +118,14 @@ def post_item():
             flash("Please fill in all required fields.", "danger")
             return render_template("post_item.html", categories=categories)
 
-        saved_filename = None
+        encoded_img = None
         if image_file and image_file.filename:
             if allowed_file(image_file.filename):
-                ext = image_file.filename.rsplit(".", 1)[1].lower()
-                unique_name = f"{uuid.uuid4().hex}_{secure_filename(image_file.filename)}"
-                if not unique_name.lower().endswith(f".{ext}"):
-                    unique_name = f"{uuid.uuid4().hex}.{ext}"
-                image_file.save(os.path.join(app.config["UPLOAD_FOLDER"], unique_name))
-                saved_filename = unique_name
+                try:
+                    encoded_img = encode_image_to_base64(image_file)
+                except Exception:
+                    flash("Could not process the uploaded image.", "danger")
+                    return render_template("post_item.html", categories=categories)
             else:
                 flash("Only PNG, JPG, JPEG, GIF, and WEBP images are allowed.", "danger")
                 return render_template("post_item.html", categories=categories)
@@ -155,7 +148,7 @@ def post_item():
             description=description,
             posted_by=posted_by,
             contact_info=contact_info,
-            image_filename=saved_filename,
+            image_data=encoded_img,
             status="Open",
         )
         db.session.add(new_item)
@@ -223,13 +216,6 @@ def delete_item(item_id):
     if not session.get("is_admin"):
         return redirect(url_for("index"))
     item = Item.query.get_or_404(item_id)
-    if item.image_filename:
-        img_path = os.path.join(app.config["UPLOAD_FOLDER"], item.image_filename)
-        if os.path.exists(img_path):
-            try:
-                os.remove(img_path)
-            except OSError:
-                pass
     db.session.delete(item)
     db.session.commit()
     flash("Item deleted.", "warning")
