@@ -390,10 +390,12 @@ def index():
 
     items = query.order_by(Item.created_at.desc()).all()
 
-    total_count = Item.query.count()
-    lost_count = Item.query.filter_by(item_type="lost", status="open").count()
-    found_count = Item.query.filter_by(item_type="found", status="open").count()
-    resolved_count = Item.query.filter_by(status="resolved").count()
+    stats = {
+        "total": total_count,
+        "lost": lost_count,
+        "found": found_count,
+        "resolved": resolved_count,
+    }
 
     return render_template(
         "index.html",
@@ -403,6 +405,7 @@ def index():
         active_location=location if location else "all",
         active_status=status if status in {"open", "resolved"} else "all",
         search_query=search,
+        stats=stats,
         total_count=total_count,
         lost_count=lost_count,
         found_count=found_count,
