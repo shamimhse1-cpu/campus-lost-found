@@ -51,11 +51,13 @@ app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
 db = SQLAlchemy(app)
 
 CATEGORIES = [
-    "Electronics & Gadgets",
-    "ID Cards & Documents",
+    "Mobile",
+    "Electronics",
+    "ID Card",
+    "Watch",
+    "Bag",
+    "Keys",
     "Books & Stationery",
-    "Bags & Wallets",
-    "Keys & Accessories",
     "Clothing & Personal Items",
     "Other",
 ]
@@ -86,7 +88,7 @@ class Item(db.Model):
     location = db.Column(db.String(120), nullable=False)
     date_occurred = db.Column(db.String(30), nullable=False)
     description = db.Column(db.Text, nullable=False)
-    reporter_name = db.Column(db.String(100), nullable=False)
+    reporter_name = db.Column(db.String(120), nullable=False)
     contact_info = db.Column(db.String(140), nullable=False)
     reporter_email = db.Column(db.String(140), nullable=True)
     image_data = db.Column(db.Text, nullable=True)  # Base64 Data URI
@@ -94,6 +96,10 @@ class Item(db.Model):
     created_at = db.Column(
         db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
     )
+
+    @property
+    def posted_by(self):
+        return self.reporter_name
 
     def __repr__(self):
         return f"<Item {self.id}: {self.title} ({self.item_type})>"
@@ -203,9 +209,9 @@ def find_matches_for_item(item, limit=5):
 
     for candidate in candidates:
         score = 0
-        if candidate.category == item.category:
+        if candidate.category.lower() == item.category.lower():
             score += 3
-        if candidate.location == item.location:
+        if candidate.location.lower() == item.location.lower():
             score += 2
 
         cand_tokens = tokenize_text(f"{candidate.title} {candidate.description}")
@@ -327,9 +333,9 @@ def index():
     if item_type in {"lost", "found"}:
         query = query.filter(Item.item_type == item_type)
     if category and category != "all":
-        query = query.filter(Item.category == category)
+        query = query.filter(Item.category.ilike(category))
     if location and location != "all":
-        query = query.filter(Item.location == location)
+        query = query.filter(Item.location.ilike(location))
     if status in {"open", "resolved"}:
         query = query.filter(Item.status == status)
     if search:
@@ -340,6 +346,7 @@ def index():
                 Item.description.ilike(like),
                 Item.location.ilike(like),
                 Item.category.ilike(like),
+                Item.reporter_name.ilike(like),
             )
         )
 
@@ -384,11 +391,19 @@ def post_item():
         title = request.form.get("title", "").strip()
         category = request.form.get("category", "").strip()
         location = request.form.get("location", "").strip()
-        date_occurred = request.form.get("date_occurred", "").strip()
+        date_occurred = (
+            request.form.get("date_occurred", "").strip()
+            or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        )
         description = request.form.get("description", "").strip()
-        reporter_name = request.form.get("reporter_name", "").strip()
+        reporter_name = (
+            request.form.get("posted_by", "").strip()
+            or request.form.get("reporter_name", "").strip()
+        )
         contact_info = request.form.get("contact_info", "").strip()
         reporter_email = request.form.get("reporter_email", "").strip()
+        if not reporter_email and "@" in contact_info:
+            reporter_email = contact_info
         image_file = request.files.get("image")
 
         errors = []
@@ -396,16 +411,14 @@ def post_item():
             errors.append("Please select whether the item is Lost or Found.")
         if not title:
             errors.append("Item title is required.")
-        if category not in CATEGORIES:
-            errors.append("Please select a valid category.")
-        if location not in CAMPUS_LOCATIONS:
-            errors.append("Please select a valid campus location.")
-        if not date_occurred:
-            errors.append("Date is required.")
+        if not category:
+            errors.append("Category is required.")
+        if not location:
+            errors.append("Location is required.")
         if not description:
             errors.append("Description is required.")
         if not reporter_name:
-            errors.append("Your name is required.")
+            errors.append("Your name / Student ID is required.")
         if not contact_info:
             errors.append("Contact information (phone or email) is required.")
 
