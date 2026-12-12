@@ -1,7 +1,9 @@
 import base64
 import io
 import os
+import smtplib
 from datetime import datetime
+from email.message import EmailMessage
 from urllib.parse import quote
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
@@ -40,11 +42,15 @@ class Item(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
-try:
-    with app.app_context():
+def ensure_tables():
+    try:
         db.create_all()
-except Exception as e:
-    print("Database initialization error:", e)
+    except Exception as e:
+        print("Database initialization error:", e)
+
+
+with app.app_context():
+    ensure_tables()
 
 
 def allowed_file(filename):
@@ -85,6 +91,43 @@ def build_mailto_link(lost_item, found_item):
     return f"mailto:{recipient}?subject={subject}&body={body}"
 
 
+def send_match_email(lost_item, found_item):
+    recipient = (lost_item.contact_info or "").strip()
+    sender_email = os.environ.get("MAIL_USERNAME", "").strip()
+    sender_password = os.environ.get("MAIL_APP_PASSWORD", "").replace(" ", "").strip()
+
+    if not is_email_address(recipient):
+        return False, "Lost contact is not an email address."
+    if not sender_email or not sender_password:
+        return False, "MAIL_USERNAME or MAIL_APP_PASSWORD not set on Vercel."
+
+    msg = EmailMessage()
+    msg["Subject"] = f"Campus Lost & Found Match Alert: {found_item.title}"
+    msg["From"] = sender_email
+    msg["To"] = recipient
+    msg.set_content(
+        f"Hello {lost_item.posted_by},\n\n"
+        f"Good news! A found item matching your lost report ('{lost_item.title}') has been posted on Campus Lost & Found.\n\n"
+        f"--- Found Item Details ---\n"
+        f"Title: {found_item.title}\n"
+        f"Category: {found_item.category}\n"
+        f"Found Location: {found_item.location}\n"
+        f"Description: {found_item.description}\n"
+        f"Found By: {found_item.posted_by}\n"
+        f"Contact Info: {found_item.contact_info}\n\n"
+        f"Please reach out to the finder to verify and collect your item.\n"
+        f"- Campus Lost & Found Team"
+    )
+
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=10) as smtp:
+            smtp.login(sender_email, sender_password)
+            smtp.send_message(msg)
+        return True, f"Auto-email sent to {recipient}."
+    except Exception as e:
+        return False, f"SMTP Error: {e}"
+
+
 def norm_type(val):
     return (val or "").strip().lower()
 
@@ -120,6 +163,7 @@ def find_live_matches(all_items):
 @app.context_processor
 def inject_global_context():
     try:
+        ensure_tables()
         all_items = Item.query.order_by(Item.created_at.desc()).all()
         live_matches = find_live_matches(all_items)
     except Exception:
@@ -132,6 +176,7 @@ def inject_global_context():
 
 @app.route("/")
 def index():
+    ensure_tables()
     q = request.args.get("q", "").strip()
     item_type = request.args.get("type", "").strip().lower()
     category = request.args.get("category", "").strip()
@@ -178,6 +223,7 @@ def index():
 
 @app.route("/post", methods=["GET", "POST"])
 def post_item():
+    ensure_tables()
     categories = ["ID Card", "Electronics", "Books & Notes", "Bag & Wallet", "Keys", "Other"]
     if request.method == "POST":
         raw_type = request.form.get("item_type", "").strip().lower()
@@ -227,17 +273,17 @@ def post_item():
         ).all()
 
         matched_opposites = []
+        mail_notes = []
         for opp in open_opposites:
             lost_obj = new_item if new_item.item_type == "Lost" else opp
             found_obj = opp if new_item.item_type == "Lost" else new_item
             if items_match(lost_obj, found_obj):
                 matched_opposites.append((lost_obj, found_obj))
+                _, note = send_match_email(lost_obj, found_obj)
+                mail_notes.append(note)
 
         if matched_opposites:
-            flash(
-                "Match found! Check the Notification Bell at the top for full Found item details.",
-                "info",
-            )
+            flash(f"Match found! {mail_notes[0]}", "info")
         else:
             flash("Item posted successfully!", "success")
 
@@ -275,12 +321,8 @@ def admin_logout():
 def admin_panel():
     if not session.get("is_admin"):
         return redirect(url_for("index"))
-    try:
-        items = Item.query.order_by(Item.created_at.desc()).all()
-    except Exception:
-        db.drop_all()
-        db.create_all()
-        items = []
+    ensure_tables()
+    items = Item.query.order_by(Item.created_at.desc()).all()
     return render_template("admin.html", items=items)
 
 
