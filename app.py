@@ -188,7 +188,7 @@ def tokenize_text(text):
         "is",
         "was",
     }
-    words = re.findall(r"[a-z0-9]{3,}", text.lower())
+    words = re.findall(r"[a-z0-9]{2,}", text.lower())
     return {w for w in words if w not in stop_words}
 
 
@@ -209,16 +209,18 @@ def find_matches_for_item(item, limit=5):
 
     for candidate in candidates:
         score = 0
-        if candidate.category.lower() == item.category.lower():
+        if candidate.category.strip().lower() == item.category.strip().lower():
             score += 3
-        if candidate.location.lower() == item.location.lower():
+        if candidate.location.strip().lower() == item.location.strip().lower():
+            score += 2
+        if candidate.title.strip().lower() == item.title.strip().lower():
             score += 2
 
         cand_tokens = tokenize_text(f"{candidate.title} {candidate.description}")
         overlap = source_tokens.intersection(cand_tokens)
         score += len(overlap) * 2
 
-        if score >= 3:
+        if score >= 2:
             scored.append((score, candidate))
 
     scored.sort(key=lambda pair: (pair[0], pair[1].created_at), reverse=True)
@@ -259,8 +261,16 @@ def get_recent_match_notifications(limit=6):
 
 
 def send_match_email_notification(new_item, matches):
-    smtp_user = os.environ.get("SMTP_EMAIL", "").strip()
-    smtp_pass = os.environ.get("SMTP_PASSWORD", "").strip()
+    smtp_user = (
+        os.environ.get("MAIL_USERNAME")
+        or os.environ.get("SMTP_EMAIL")
+        or ""
+    ).strip()
+    smtp_pass = (
+        os.environ.get("MAIL_APP_PASSWORD")
+        or os.environ.get("SMTP_PASSWORD")
+        or ""
+    ).strip()
     if not smtp_user or not smtp_pass or not matches:
         return
 
@@ -318,6 +328,8 @@ def inject_globals():
         "is_admin": is_admin(),
         "match_notifications": match_notifications,
         "match_notification_count": len(match_notifications),
+        "active_matches": match_notifications,
+        "active_matches_count": len(match_notifications),
     }
 
 
@@ -352,6 +364,9 @@ def index():
 
     items = query.order_by(Item.created_at.desc()).all()
 
+    match_notifications = get_recent_match_notifications()
+    active_matches_count = len(match_notifications)
+
     total_count = Item.query.count()
     lost_count = Item.query.filter_by(item_type="lost", status="open").count()
     found_count = Item.query.filter_by(item_type="found", status="open").count()
@@ -362,6 +377,7 @@ def index():
         "lost": lost_count,
         "found": found_count,
         "resolved": resolved_count,
+        "active_matches": active_matches_count,
     }
 
     return render_template(
@@ -377,6 +393,8 @@ def index():
         lost_count=lost_count,
         found_count=found_count,
         resolved_count=resolved_count,
+        active_matches=match_notifications,
+        active_matches_count=active_matches_count,
     )
 
 
