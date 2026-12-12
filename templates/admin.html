@@ -26,10 +26,12 @@
   <nav class="navbar navbar-dark bg-dark py-3">
     <div class="container">
       <a class="navbar-brand fw-bold" href="{{ url_for('index') }}">Campus Lost &amp; Found</a>
-      <div class="d-flex gap-2">
+      <div class="d-flex gap-2 align-items-center">
         <a class="btn btn-outline-light btn-sm" href="{{ url_for('index') }}">Home</a>
         <a class="btn btn-primary btn-sm" href="{{ url_for('post_item') }}">+ Report Item</a>
-        <a class="btn btn-outline-warning btn-sm" href="{{ url_for('admin_logout') }}">Logout</a>
+        <form method="POST" action="{{ url_for('admin_logout') }}" class="m-0">
+          <button type="submit" class="btn btn-outline-warning btn-sm">Logout</button>
+        </form>
       </div>
     </div>
   </nav>
@@ -38,7 +40,7 @@
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
         {% for category, message in messages %}
-          <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+          <div class="alert alert-{{ 'danger' if category == 'error' else category }} alert-dismissible fade show" role="alert">
             {{ message }}
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
           </div>
@@ -76,7 +78,7 @@
                   {% endif %}
                 </td>
                 <td>
-                  <span class="badge {% if item.item_type == 'Found' %}bg-success{% else %}bg-danger{% endif %}">
+                  <span class="badge {% if item.item_type|lower == 'found' %}bg-success{% else %}bg-danger{% endif %}">
                     {{ item.item_type|upper }}
                   </span>
                 </td>
@@ -93,15 +95,15 @@
                   <div class="text-muted">{{ item.contact_info }}</div>
                 </td>
                 <td>
-                  <span class="badge {% if item.status == 'Open' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+                  <span class="badge {% if item.status|lower == 'open' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
                     {{ item.status }}
                   </span>
                 </td>
                 <td class="text-end">
                   <div class="d-inline-flex gap-1">
-                    <form method="POST" action="{{ url_for('resolve_item', item_id=item.id) }}">
+                    <form method="POST" action="{{ url_for('toggle_item_status', item_id=item.id) }}">
                       <button type="submit" class="btn btn-outline-success btn-sm">
-                        {% if item.status == 'Open' %}Mark Resolved{% else %}Reopen{% endif %}
+                        {% if item.status|lower == 'open' %}Mark Resolved{% else %}Reopen{% endif %}
                       </button>
                     </form>
                     <form method="POST" action="{{ url_for('delete_item', item_id=item.id) }}" onsubmit="return confirm('Delete this item?');">
