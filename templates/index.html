@@ -49,10 +49,12 @@
       background-color: #f8f9fa;
     }
     .notif-dropdown {
-      width: 340px;
-      max-width: 92vw;
-      max-height: 420px;
+      width: min(360px, calc(100vw - 24px));
+      max-height: 70vh;
       overflow-y: auto;
+      overflow-x: hidden;
+      white-space: normal;
+      word-break: break-word;
     }
     .sticky-category-bar {
       position: sticky;
@@ -94,6 +96,15 @@
         font-size: 0.8rem;
         white-space: nowrap;
       }
+      .notif-dropdown {
+        position: fixed !important;
+        top: calc(var(--top-nav-height) + 8px) !important;
+        left: 12px !important;
+        right: 12px !important;
+        width: auto !important;
+        max-width: none !important;
+        transform: none !important;
+      }
     }
   </style>
 </head>
@@ -109,6 +120,7 @@
             type="button"
             data-bs-toggle="dropdown"
             data-bs-auto-close="outside"
+            data-bs-boundary="viewport"
             aria-expanded="false"
             title="Match Notifications"
           >
