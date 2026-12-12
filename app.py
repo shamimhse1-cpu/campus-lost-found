@@ -443,6 +443,8 @@ def post_item():
             errors.append("Contact information (phone or email) is required.")
 
         image_data = None
-        if image_file and image_file.filename:
-            try:
-                image_data = process_uploaded_image(image_file)
+    if image_file and image_file.filename:
+        try:
+            image_data = process_uploaded_image(image_file)
+        except ValueError as exc:
+            errors.append(str(exc))
