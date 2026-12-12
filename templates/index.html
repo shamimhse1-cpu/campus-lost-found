@@ -13,6 +13,21 @@
     body {
       padding-top: var(--top-nav-height);
     }
+    .top-header-nav {
+      height: var(--top-nav-height);
+      z-index: 1030;
+    }
+    .top-header-nav .container {
+      flex-wrap: nowrap;
+    }
+    .header-brand-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .header-right-actions {
+      flex-shrink: 0;
+    }
     .stat-card {
       border: 0;
       border-radius: 12px;
@@ -34,14 +49,15 @@
       background-color: #f8f9fa;
     }
     .notif-dropdown {
-      width: 350px;
+      width: 340px;
+      max-width: 92vw;
       max-height: 420px;
       overflow-y: auto;
     }
     .sticky-category-bar {
       position: sticky;
       top: var(--top-nav-height);
-      z-index: 1020;
+      z-index: 1015;
       background-color: rgba(248, 249, 250, 0.96);
       backdrop-filter: blur(6px);
       padding-top: 10px;
@@ -68,14 +84,25 @@
       opacity: 0;
       transform: translateY(-6px);
     }
+    @media (max-width: 575.98px) {
+      .header-brand-text {
+        font-size: 1rem !important;
+        max-width: 135px;
+      }
+      .header-right-actions .btn {
+        padding: 0.35rem 0.6rem;
+        font-size: 0.8rem;
+        white-space: nowrap;
+      }
+    }
   </style>
 </head>
 <body class="bg-light d-flex flex-column min-vh-100">
-  <nav class="navbar navbar-dark bg-dark fixed-top py-3 shadow-sm" style="height: var(--top-nav-height);">
-    <div class="container">
-      <a class="navbar-brand fw-bold fs-5 mb-0" href="{{ url_for('index') }}">Campus Lost &amp; Found</a>
+  <nav class="navbar navbar-dark bg-dark fixed-top py-3 shadow-sm top-header-nav">
+    <div class="container d-flex justify-content-between align-items-center gap-2">
+      <a class="navbar-brand fw-bold fs-5 mb-0 header-brand-text" href="{{ url_for('index') }}">Campus Lost &amp; Found</a>
 
-      <div class="d-flex align-items-center gap-2">
+      <div class="d-flex align-items-center justify-content-end gap-2 ms-auto header-right-actions">
         <div class="dropdown">
           <button
             class="btn btn-outline-light position-relative"
