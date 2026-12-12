@@ -14,6 +14,18 @@
   <style>
     body {
       background-color: #f6f8fa;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .hero-card {
+      background: linear-gradient(135deg, #0d6efd 0%, #0a58ca 100%);
+      color: #fff;
+      border: none;
+    }
+    .stat-card {
+      border: none;
+      border-radius: 12px;
     }
     .item-img {
       height: 190px;
@@ -25,6 +37,9 @@
       max-width: 92vw;
       max-height: 380px;
       overflow-y: auto;
+    }
+    footer {
+      margin-top: auto;
     }
   </style>
 </head>
@@ -107,7 +122,58 @@
       {% endif %}
     {% endwith %}
 
-    <form method="GET" action="{{ url_for('index') }}" class="card card-body shadow-sm mb-4">
+    <div class="card hero-card shadow-sm mb-4 rounded-3">
+      <div class="card-body p-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+        <div>
+          <h4 class="fw-bold mb-1">Lost Something on Campus? Found an Item?</h4>
+          <p class="mb-0 opacity-90 small">
+            Post directly without login—automatic match alerts notify you via email and the notification bell.
+          </p>
+        </div>
+        <div class="d-flex gap-2">
+          <a href="{{ url_for('post_item') }}" class="btn btn-light fw-semibold">
+            <i class="bi bi-plus-circle me-1"></i> Post Item
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+      <div class="col-6 col-md-3">
+        <div class="card stat-card shadow-sm h-100">
+          <div class="card-body py-3">
+            <div class="text-muted small">Total Posts</div>
+            <div class="fs-4 fw-bold text-dark">{{ stats.total }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="card stat-card shadow-sm h-100">
+          <div class="card-body py-3">
+            <div class="text-muted small">Lost Items</div>
+            <div class="fs-4 fw-bold text-danger">{{ stats.lost }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="card stat-card shadow-sm h-100">
+          <div class="card-body py-3">
+            <div class="text-muted small">Found Items</div>
+            <div class="fs-4 fw-bold text-success">{{ stats.found }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="card stat-card shadow-sm h-100">
+          <div class="card-body py-3">
+            <div class="text-muted small">Active Matches</div>
+            <div class="fs-4 fw-bold text-primary">{{ stats.matches }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <form method="GET" action="{{ url_for('index') }}" class="card card-body shadow-sm mb-3">
       <div class="row g-2">
         <div class="col-md-5">
           <input
@@ -138,6 +204,23 @@
         </div>
       </div>
     </form>
+
+    <div class="d-flex flex-wrap gap-2 mb-4">
+      <a
+        href="{{ url_for('index', q=q, type=selected_type) }}"
+        class="btn btn-sm {% if not selected_category or selected_category == 'All' %}btn-dark{% else %}btn-outline-secondary{% endif %}"
+      >
+        All
+      </a>
+      {% for cat in categories %}
+        <a
+          href="{{ url_for('index', q=q, type=selected_type, category=cat) }}"
+          class="btn btn-sm {% if selected_category == cat %}btn-dark{% else %}btn-outline-secondary{% endif %}"
+        >
+          {{ cat }}
+        </a>
+      {% endfor %}
+    </div>
 
     {% if items %}
       <div class="row g-4">
@@ -187,20 +270,9 @@
         {% endfor %}
       </div>
     {% else %}
-      <div class="alert alert-light border text-center py-4">
-        No lost or found items posted yet.
-      </div>
-    {% endif %}
-  </div>
-
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-  <script>
-    setTimeout(() => {
-      document.querySelectorAll('.auto-fade').forEach((el) => {
-        const alert = bootstrap.Alert.getOrCreateInstance(el);
-        alert.close();
-      });
-    }, 5000);
-  </script>
-</body>
-</html>
+      <div class="card border-0 shadow-sm text-center py-5 px-3">
+        <div class="fs-2 text-muted mb-2"><i class="bi bi-inbox"></i></div>
+        <h6 class="fw-semibold mb-1">No lost or found items posted yet.</h6>
+        <p class="text-muted small mb-3">Be the first to report a lost or found item on campus.</p>
+        <div>
+          <a href="{{ url_for('post_item') }}" class="btn btn-primary btn-sm px-3">+ Report Lost / Found</a>

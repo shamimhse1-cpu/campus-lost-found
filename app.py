@@ -136,6 +136,16 @@ def index():
     item_type = request.args.get("type", "").strip().lower()
     category = request.args.get("category", "").strip()
 
+    all_items_list = Item.query.order_by(Item.created_at.desc()).all()
+    live_matches = find_live_matches(all_items_list)
+
+    stats = {
+        "total": len(all_items_list),
+        "lost": sum(1 for i in all_items_list if norm_type(i.item_type) == "lost"),
+        "found": sum(1 for i in all_items_list if norm_type(i.item_type) == "found"),
+        "matches": len(live_matches),
+    }
+
     query = Item.query
     if q:
         like_q = f"%{q}%"
@@ -162,6 +172,7 @@ def index():
         q=q,
         selected_type=request.args.get("type", "").strip(),
         selected_category=category,
+        stats=stats,
     )
 
 
