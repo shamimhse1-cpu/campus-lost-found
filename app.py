@@ -1,11 +1,11 @@
 import base64
-import io
 import os
 import re
 import smtplib
-import urllib.parse
-from datetime import datetime
+from datetime import datetime, timezone
 from email.message import EmailMessage
+from functools import wraps
+from io import BytesIO
 
 from flask import (
     Flask,
@@ -27,7 +27,9 @@ app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get(
     "SECRET_KEY", "campus-lost-and-found-secret-key-change-in-prod"
 )
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024  # 5 MB upload limit
 
+# Database configuration: Neon PostgreSQL on Vercel, SQLite fallback locally
 database_url = os.environ.get("DATABASE_URL", "").strip()
 if database_url:
     if database_url.startswith("postgres://"):
@@ -36,300 +38,212 @@ if database_url:
         database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
     app.config["SQLALCHEMY_DATABASE_URI"] = database_url
 else:
-    app.config["SQLALCHEMY_DATABASE_URI"] = (
-        f"sqlite:///{os.path.join(BASE_DIR, 'campus_lost_found.db')}"
-    )
+    os.makedirs(os.path.join(BASE_DIR, "instance"), exist_ok=True)
+    sqlite_path = os.path.join(BASE_DIR, "instance", "lost_found_v2.db")
+    app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{sqlite_path}"
 
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
-app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024  # 5 MB upload limit
-
-ADMIN_PASSWORD_HASH = os.environ.get("ADMIN_PASSWORD_HASH")
-ADMIN_PASSWORD_PLAIN = os.environ.get("ADMIN_PASSWORD", "admin123")
-ADMIN_ACCESS_KEY = os.environ.get("ADMIN_ACCESS_KEY", "campus-admin-2026")
-
-MAIL_SERVER = os.environ.get("MAIL_SERVER", "smtp.gmail.com")
-MAIL_PORT = int(os.environ.get("MAIL_PORT", "587"))
-MAIL_USE_TLS = os.environ.get("MAIL_USE_TLS", "true").lower() in {
-    "1",
-    "true",
-    "yes",
-    "on",
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+    "pool_pre_ping": True,
+    "pool_recycle": 280,
 }
-MAIL_USERNAME = os.environ.get("MAIL_USERNAME", "").strip()
-MAIL_APP_PASSWORD = os.environ.get("MAIL_APP_PASSWORD", "").strip()
-MAIL_SENDER = os.environ.get("MAIL_SENDER", MAIL_USERNAME).strip()
 
 db = SQLAlchemy(app)
 
 CATEGORIES = [
-    "Electronics",
-    "ID & Cards",
-    "Books & Notes",
-    "Keys & Wallets",
-    "Clothing & Bags",
-    "Accessories",
+    "Electronics & Gadgets",
+    "ID Cards & Documents",
+    "Books & Stationery",
+    "Bags & Wallets",
+    "Keys & Accessories",
+    "Clothing & Personal Items",
     "Other",
 ]
 
 CAMPUS_LOCATIONS = [
     "Central Library",
-    "Main Cafeteria",
-    "Student Center",
-    "Science Building",
-    "Engineering Block",
-    "Sports Complex",
-    "Auditorium",
-    "Parking Area",
-    "Other Campus Spot",
+    "Main Academic Building",
+    "Science & Engineering Complex",
+    "Student Cafeteria",
+    "Auditorium & Seminar Hall",
+    "Sports Complex & Field",
+    "Main Gate & Parking",
+    "Other Campus Area",
 ]
 
-ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
-
-
-def verify_admin_password(password: str) -> bool:
-    if not password:
-        return False
-    if ADMIN_PASSWORD_HASH:
-        return check_password_hash(ADMIN_PASSWORD_HASH, password)
-    return password == ADMIN_PASSWORD_PLAIN
+ADMIN_PASSWORD_HASH = generate_password_hash(
+    os.environ.get("ADMIN_PASSWORD", "admin123")
+)
 
 
 class Item(db.Model):
     __tablename__ = "items"
 
     id = db.Column(db.Integer, primary_key=True)
-    item_type = db.Column(db.String(10), nullable=False, index=True)  # "lost" or "found"
-    title = db.Column(db.String(120), nullable=False, index=True)
-    category = db.Column(db.String(60), nullable=False, index=True)
-    location = db.Column(db.String(120), nullable=False, index=True)
+    item_type = db.Column(db.String(10), nullable=False)  # 'lost' or 'found'
+    title = db.Column(db.String(140), nullable=False)
+    category = db.Column(db.String(80), nullable=False)
+    location = db.Column(db.String(120), nullable=False)
+    date_occurred = db.Column(db.String(30), nullable=False)
     description = db.Column(db.Text, nullable=False)
     reporter_name = db.Column(db.String(100), nullable=False)
-    contact_info = db.Column(db.String(120), nullable=False)
-    image_data = db.Column(db.Text, nullable=True)
-    status = db.Column(db.String(20), default="open", nullable=False, index=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+    contact_info = db.Column(db.String(140), nullable=False)
+    reporter_email = db.Column(db.String(140), nullable=True)
+    image_data = db.Column(db.Text, nullable=True)  # Base64 Data URI
+    status = db.Column(db.String(20), nullable=False, default="open")  # 'open' or 'resolved'
+    created_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
 
-    @property
-    def image_url(self):
-        return self.image_data or ""
-
-    def to_dict(self):
-        return {
-            "id": self.id,
-            "item_type": self.item_type,
-            "title": self.title,
-            "category": self.category,
-            "location": self.location,
-            "description": self.description,
-            "reporter_name": self.reporter_name,
-            "contact_info": self.contact_info,
-            "image_url": self.image_url,
-            "status": self.status,
-            "created_at": self.created_at.strftime("%b %d, %Y %I:%M %p"),
-        }
+    def __repr__(self):
+        return f"<Item {self.id}: {self.title} ({self.item_type})>"
 
 
-def init_db():
-    db.create_all()
+_db_ready = False
 
 
-with app.app_context():
-    init_db()
-
-
-def allowed_file(filename: str) -> bool:
-    if not filename or "." not in filename:
+def ensure_db_ready():
+    global _db_ready
+    if _db_ready:
+        return True
+    try:
+        db.create_all()
+        _db_ready = True
+        return True
+    except Exception as exc:
+        app.logger.error("Database initialization failed: %s", exc)
         return False
-    ext = filename.rsplit(".", 1)[1].lower()
-    return ext in ALLOWED_EXTENSIONS
 
 
-def process_uploaded_image(file_storage) -> str | None:
+@app.before_request
+def before_request_setup():
+    ensure_db_ready()
+
+
+def is_admin():
+    return bool(session.get("is_admin"))
+
+
+def admin_required(view_func):
+    @wraps(view_func)
+    def wrapped(*args, **kwargs):
+        if not is_admin():
+            flash("Please log in as admin to access that page.", "warning")
+            return redirect(url_for("admin_login"))
+        return view_func(*args, **kwargs)
+
+    return wrapped
+
+
+def process_uploaded_image(file_storage):
     if not file_storage or not file_storage.filename:
         return None
-    if not allowed_file(file_storage.filename):
-        raise ValueError("Unsupported image format. Please upload PNG, JPG, JPEG, WEBP, or GIF.")
+
+    allowed_ext = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+    _, ext = os.path.splitext(file_storage.filename.lower())
+    if ext not in allowed_ext:
+        raise ValueError("Unsupported image format. Please upload PNG, JPG, or WEBP.")
 
     try:
-        file_storage.stream.seek(0)
-        with Image.open(file_storage.stream) as img:
-            img = ImageOps.exif_transpose(img)
-            img.thumbnail((900, 900), Image.Resampling.LANCZOS)
-
-            if img.mode in ("RGBA", "LA", "P"):
-                has_alpha = img.mode == "RGBA" or (
-                    img.mode == "P" and "transparency" in img.info
-                )
-                if has_alpha:
-                    rgba = img.convert("RGBA")
-                    buf = io.BytesIO()
-                    rgba.save(buf, format="PNG", optimize=True)
-                    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
-                    return f"data:image/png;base64,{encoded}"
-                img = img.convert("RGB")
-            elif img.mode != "RGB":
-                img = img.convert("RGB")
-
-            buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=82, optimize=True)
-            encoded = base64.b64encode(buf.getvalue()).decode("ascii")
-            return f"data:image/jpeg;base64,{encoded}"
+        img = Image.open(file_storage.stream)
+        img = ImageOps.exif_transpose(img)
+        if img.mode in ("RGBA", "P"):
+            img = img.convert("RGB")
+        img.thumbnail((900, 900))
+        buffer = BytesIO()
+        img.save(buffer, format="JPEG", quality=82, optimize=True)
+        encoded = base64.b64encode(buffer.getvalue()).decode("utf-8")
+        return f"data:image/jpeg;base64,{encoded}"
     except Exception as exc:
         raise ValueError("Could not process the uploaded image file.") from exc
 
 
-def is_email_address(value: str) -> bool:
-    if not value:
-        return False
-    return bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", value.strip()))
-
-
-def send_match_email(recipient_email: str, new_item: Item, matched_item: Item) -> tuple[bool, str]:
-    if not is_email_address(recipient_email):
-        return False, "Invalid recipient email"
-    if not MAIL_USERNAME or not MAIL_APP_PASSWORD:
-        return False, "Email credentials not configured on server"
-
-    sender_addr = MAIL_SENDER if is_email_address(MAIL_SENDER) else MAIL_USERNAME
-    opposite_label = "FOUND" if matched_item.item_type == "lost" else "LOST"
-    new_label = new_item.item_type.upper()
-
-    subject = f"Campus Lost & Found: Possible {new_label} Match for '{matched_item.title}'"
-
-    body = (
-        f"Hello {matched_item.reporter_name},\n\n"
-        f"A new {new_label} item was recently posted on Campus Lost & Found that may match "
-        f"your {matched_item.item_type.upper()} report.\n\n"
-        f"Your Original ({matched_item.item_type.upper()}) Item:\n"
-        f"  - Title: {matched_item.title}\n"
-        f"  - Category: {matched_item.category}\n"
-        f"  - Location: {matched_item.location}\n\n"
-        f"New Matching ({opposite_label}) Item:\n"
-        f"  - Title: {new_item.title}\n"
-        f"  - Category: {new_item.category}\n"
-        f"  - Location: {new_item.location}\n"
-        f"  - Description: {new_item.description}\n"
-        f"  - Posted By: {new_item.reporter_name}\n"
-        f"  - Contact Info: {new_item.contact_info}\n\n"
-        f"Please check the Campus Lost & Found board to coordinate safely.\n"
-    )
-
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = sender_addr
-    msg["To"] = recipient_email.strip()
-    msg.set_content(body)
-
-    try:
-        if MAIL_PORT == 465:
-            with smtplib.SMTP_SSL(MAIL_SERVER, MAIL_PORT, timeout=15) as server:
-                server.login(MAIL_USERNAME, MAIL_APP_PASSWORD)
-                server.send_message(msg)
-        else:
-            with smtplib.SMTP(MAIL_SERVER, MAIL_PORT, timeout=15) as server:
-                server.ehlo()
-                if MAIL_USE_TLS:
-                    server.starttls()
-                    server.ehlo()
-                server.login(MAIL_USERNAME, MAIL_APP_PASSWORD)
-                server.send_message(msg)
-        return True, "Sent"
-    except Exception as exc:
-        return False, str(exc)
-
-
-def normalize_words(text: str) -> set[str]:
-    words = re.findall(r"[a-z0-9]+", (text or "").lower())
+def tokenize_text(text):
+    if not text:
+        return set()
     stop_words = {
         "the",
         "and",
         "for",
         "with",
         "from",
-        "that",
-        "this",
-        "item",
+        "near",
         "lost",
         "found",
-        "near",
+        "item",
+        "my",
+        "a",
+        "an",
         "in",
         "on",
         "at",
-        "a",
-        "an",
         "of",
         "to",
-        "my",
+        "is",
+        "was",
     }
-    return {w for w in words if len(w) >= 2 and w not in stop_words}
+    words = re.findall(r"[a-z0-9]{3,}", text.lower())
+    return {w for w in words if w not in stop_words}
 
 
-def items_match(item_a: Item, item_b: Item) -> bool:
-    if item_a.item_type == item_b.item_type:
-        return False
-
-    title_a = (item_a.title or "").strip().lower()
-    title_b = (item_b.title or "").strip().lower()
-    words_a = normalize_words(title_a)
-    words_b = normalize_words(title_b)
-
-    title_overlap = bool(words_a & words_b) or (
-        bool(title_a) and bool(title_b) and (title_a in title_b or title_b in title_a)
-    )
-    same_category = (item_a.category or "").strip().lower() == (
-        item_b.category or ""
-    ).strip().lower()
-    same_location = (item_a.location or "").strip().lower() == (
-        item_b.location or ""
-    ).strip().lower()
-
-    return title_overlap or (same_category and same_location)
-
-
-def find_matches_for_item(target_item: Item) -> list[Item]:
-    opposite_type = "found" if target_item.item_type == "lost" else "lost"
+def find_matches_for_item(item, limit=5):
+    opposite_type = "found" if item.item_type == "lost" else "lost"
     candidates = (
         Item.query.filter(
-            Item.id != target_item.id,
+            Item.id != item.id,
             Item.item_type == opposite_type,
             Item.status == "open",
         )
         .order_by(Item.created_at.desc())
         .all()
     )
-    return [c for c in candidates if items_match(target_item, c)]
+
+    source_tokens = tokenize_text(f"{item.title} {item.description}")
+    scored = []
+
+    for candidate in candidates:
+        score = 0
+        if candidate.category == item.category:
+            score += 3
+        if candidate.location == item.location:
+            score += 2
+
+        cand_tokens = tokenize_text(f"{candidate.title} {candidate.description}")
+        overlap = source_tokens.intersection(cand_tokens)
+        score += len(overlap) * 2
+
+        if score >= 3:
+            scored.append((score, candidate))
+
+    scored.sort(key=lambda pair: (pair[0], pair[1].created_at), reverse=True)
+    return [pair[1] for pair in scored[:limit]]
 
 
-def get_recent_match_notifications(limit: int = 8) -> list[dict]:
+def get_recent_match_notifications(limit=6):
     open_items = (
-        Item.query.filter(Item.status == "open")
+        Item.query.filter_by(status="open")
         .order_by(Item.created_at.desc())
-        .limit(80)
+        .limit(25)
         .all()
     )
     notifications = []
     seen_pairs = set()
 
     for item in open_items:
-        matches = find_matches_for_item(item)
-        for m in matches:
-            pair_key = tuple(sorted([item.id, m.id]))
+        matches = find_matches_for_item(item, limit=2)
+        for match in matches:
+            pair_key = tuple(sorted((item.id, match.id)))
             if pair_key in seen_pairs:
                 continue
             seen_pairs.add(pair_key)
-
-            lost_item = item if item.item_type == "lost" else m
-            found_item = m if item.item_type == "lost" else item
+            lost_item = item if item.item_type == "lost" else match
+            found_item = match if item.item_type == "lost" else item
             notifications.append(
                 {
-                    "lost_id": lost_item.id,
-                    "found_id": found_item.id,
-                    "lost_title": lost_item.title,
-                    "found_title": found_item.title,
-                    "location": found_item.location or lost_item.location,
-                    "category": found_item.category or lost_item.category,
-                    "summary": f"Lost '{lost_item.title}' may match Found '{found_item.title}'",
+                    "lost_item": lost_item,
+                    "found_item": found_item,
+                    "category": lost_item.category,
+                    "location": found_item.location,
                 }
             )
             if len(notifications) >= limit:
@@ -338,13 +252,60 @@ def get_recent_match_notifications(limit: int = 8) -> list[dict]:
     return notifications
 
 
-def is_admin() -> bool:
-    return bool(session.get("is_admin"))
+def send_match_email_notification(new_item, matches):
+    smtp_user = os.environ.get("SMTP_EMAIL", "").strip()
+    smtp_pass = os.environ.get("SMTP_PASSWORD", "").strip()
+    if not smtp_user or not smtp_pass or not matches:
+        return
+
+    recipients = set()
+    if new_item.reporter_email and "@" in new_item.reporter_email:
+        recipients.add(new_item.reporter_email.strip())
+    for m in matches:
+        if m.reporter_email and "@" in m.reporter_email:
+            recipients.add(m.reporter_email.strip())
+
+    if not recipients:
+        return
+
+    top_match = matches[0]
+    subject = f"Campus Lost & Found Match Alert: {new_item.title}"
+    body = (
+        f"Hello,\n\n"
+        f"A potential match has been posted on Campus Lost & Found!\n\n"
+        f"New Post ({new_item.item_type.upper()}): {new_item.title}\n"
+        f"Category: {new_item.category} | Location: {new_item.location}\n"
+        f"Contact: {new_item.reporter_name} ({new_item.contact_info})\n\n"
+        f"Matched With ({top_match.item_type.upper()}): {top_match.title}\n"
+        f"Location: {top_match.location}\n"
+        f"Contact: {top_match.reporter_name} ({top_match.contact_info})\n\n"
+        f"Please visit the Campus Lost & Found portal to coordinate."
+    )
+
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=8) as server:
+            server.login(smtp_user, smtp_pass)
+            for recipient in recipients:
+                msg = EmailMessage()
+                msg["Subject"] = subject
+                msg["From"] = smtp_user
+                msg["To"] = recipient
+                msg.set_content(body)
+                server.send_message(msg)
+    except Exception as exc:
+        app.logger.warning("Email notification skipped/failed: %s", exc)
 
 
 @app.context_processor
 def inject_globals():
-    match_notifications = get_recent_match_notifications()
+    match_notifications = []
+    if ensure_db_ready():
+        try:
+            match_notifications = get_recent_match_notifications()
+        except Exception as exc:
+            app.logger.error("Match notification query failed: %s", exc)
+            db.session.rollback()
+
     return {
         "categories": CATEGORIES,
         "locations": CAMPUS_LOCATIONS,
@@ -363,32 +324,31 @@ def index():
     search = request.args.get("q", "").strip()
 
     query = Item.query
-
     if item_type in {"lost", "found"}:
         query = query.filter(Item.item_type == item_type)
-
-    if category and category.lower() != "all":
+    if category and category != "all":
         query = query.filter(Item.category == category)
-
-    if location and location.lower() != "all":
+    if location and location != "all":
         query = query.filter(Item.location == location)
-
     if status in {"open", "resolved"}:
         query = query.filter(Item.status == status)
-
     if search:
-        pattern = f"%{search}%"
+        like = f"%{search}%"
         query = query.filter(
             or_(
-                Item.title.ilike(pattern),
-                Item.description.ilike(pattern),
-                Item.location.ilike(pattern),
-                Item.category.ilike(pattern),
-                Item.reporter_name.ilike(pattern),
+                Item.title.ilike(like),
+                Item.description.ilike(like),
+                Item.location.ilike(like),
+                Item.category.ilike(like),
             )
         )
 
     items = query.order_by(Item.created_at.desc()).all()
+
+    total_count = Item.query.count()
+    lost_count = Item.query.filter_by(item_type="lost", status="open").count()
+    found_count = Item.query.filter_by(item_type="found", status="open").count()
+    resolved_count = Item.query.filter_by(status="resolved").count()
 
     stats = {
         "total": total_count,
@@ -424,30 +384,154 @@ def post_item():
         title = request.form.get("title", "").strip()
         category = request.form.get("category", "").strip()
         location = request.form.get("location", "").strip()
+        date_occurred = request.form.get("date_occurred", "").strip()
         description = request.form.get("description", "").strip()
         reporter_name = request.form.get("reporter_name", "").strip()
         contact_info = request.form.get("contact_info", "").strip()
+        reporter_email = request.form.get("reporter_email", "").strip()
         image_file = request.files.get("image")
 
         errors = []
         if item_type not in {"lost", "found"}:
-            errors.append("Please choose whether the item was Lost or Found.")
+            errors.append("Please select whether the item is Lost or Found.")
         if not title:
             errors.append("Item title is required.")
-        if not category:
-            errors.append("Please select a category.")
-        if not location:
-            errors.append("Please select or enter a campus location.")
+        if category not in CATEGORIES:
+            errors.append("Please select a valid category.")
+        if location not in CAMPUS_LOCATIONS:
+            errors.append("Please select a valid campus location.")
+        if not date_occurred:
+            errors.append("Date is required.")
         if not description:
-            errors.append("Please provide a short description.")
+            errors.append("Description is required.")
         if not reporter_name:
             errors.append("Your name is required.")
         if not contact_info:
             errors.append("Contact information (phone or email) is required.")
 
         image_data = None
-    if image_file and image_file.filename:
-        try:
-            image_data = process_uploaded_image(image_file)
-        except ValueError as exc:
-            errors.append(str(exc))
+        if image_file and image_file.filename:
+            try:
+                image_data = process_uploaded_image(image_file)
+            except ValueError as exc:
+                errors.append(str(exc))
+
+        if errors:
+            for err in errors:
+                flash(err, "danger")
+            return render_template(
+                "post_item.html",
+                form_data=request.form,
+                default_type=item_type,
+            )
+
+        new_item = Item(
+            item_type=item_type,
+            title=title,
+            category=category,
+            location=location,
+            date_occurred=date_occurred,
+            description=description,
+            reporter_name=reporter_name,
+            contact_info=contact_info,
+            reporter_email=reporter_email or None,
+            image_data=image_data,
+            status="open",
+        )
+        db.session.add(new_item)
+        db.session.commit()
+
+        matches = find_matches_for_item(new_item)
+        if matches:
+            send_match_email_notification(new_item, matches)
+            flash(
+                f"Your {item_type} item was posted! We found {len(matches)} potential match(es) on the board.",
+                "success",
+            )
+        else:
+            flash(f"Your {item_type} item has been posted successfully!", "success")
+
+        return redirect(url_for("index"))
+
+    return render_template(
+        "post_item.html",
+        form_data={},
+        default_type=default_type,
+    )
+
+
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    if is_admin():
+        return redirect(url_for("admin_dashboard"))
+
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        if check_password_hash(ADMIN_PASSWORD_HASH, password):
+            session["is_admin"] = True
+            flash("Welcome back, Admin!", "success")
+            return redirect(url_for("admin_dashboard"))
+        flash("Invalid admin password.", "danger")
+
+    return render_template("admin_login.html")
+
+
+@app.route("/admin/logout", methods=["POST"])
+def admin_logout():
+    session.pop("is_admin", None)
+    flash("Logged out from admin panel.", "info")
+    return redirect(url_for("index"))
+
+
+@app.route("/admin")
+@admin_required
+def admin_dashboard():
+    items = Item.query.order_by(Item.created_at.desc()).all()
+    total_count = len(items)
+    lost_count = sum(1 for i in items if i.item_type == "lost" and i.status == "open")
+    found_count = sum(1 for i in items if i.item_type == "found" and i.status == "open")
+    resolved_count = sum(1 for i in items if i.status == "resolved")
+
+    stats = {
+        "total": total_count,
+        "lost": lost_count,
+        "found": found_count,
+        "resolved": resolved_count,
+    }
+
+    return render_template(
+        "admin.html",
+        items=items,
+        stats=stats,
+        total_count=total_count,
+        lost_count=lost_count,
+        found_count=found_count,
+        resolved_count=resolved_count,
+    )
+
+
+@app.route("/admin/item/<int:item_id>/toggle-status", methods=["POST"])
+@admin_required
+def toggle_item_status(item_id):
+    item = Item.query.get_or_404(item_id)
+    item.status = "resolved" if item.status == "open" else "open"
+    db.session.commit()
+    flash(f"Updated '{item.title}' status to {item.status.upper()}.", "success")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/admin/item/<int:item_id>/delete", methods=["POST"])
+@admin_required
+def delete_item(item_id):
+    item = Item.query.get_or_404(item_id)
+    title = item.title
+    db.session.delete(item)
+    db.session.commit()
+    flash(f"Deleted '{title}'.", "warning")
+    return redirect(url_for("admin_dashboard"))
+
+
+if __name__ == "__main__":
+    with app.app_context():
+        db.create_all()
+    app.run(debug=True)
