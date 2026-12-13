@@ -49,9 +49,8 @@
       background-color: #f8f9fa;
     }
     .notif-dropdown {
-      width: 340px;
-      max-width: 92vw;
-      max-height: 420px;
+      width: min(360px, calc(100vw - 24px));
+      max-height: 70vh;
       overflow-y: auto;
       overflow-x: hidden;
       white-space: normal;
@@ -79,6 +78,12 @@
     .category-scroll .btn {
       white-space: nowrap;
       flex-shrink: 0;
+    }
+    .category-scroll .btn-outline-secondary:hover,
+    .category-scroll .btn-outline-secondary:focus-visible {
+      background-color: #e7f1ff;
+      border-color: #0d6efd;
+      color: #0d6efd;
     }
     .auto-hide-alert {
       transition: opacity 0.8s ease, transform 0.8s ease;
