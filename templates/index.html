@@ -205,6 +205,25 @@
 
     <!-- Items Grid -->
     <div class="row g-4">
+      <!-- Bottom Quick Post Section -->
+    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mt-5">
+      <div class="row align-items-center g-3">
+        <div class="col-md-8">
+          <h5 class="fw-bold mb-1">Lost or found something else on campus?</h5>
+          <p class="text-muted small mb-0">
+            Submit a report directly—photos are optional, and duplicate open entries within 24 hours are automatically checked.
+          </p>
+        </div>
+        <div class="col-md-4 text-md-end d-flex flex-wrap justify-content-md-end gap-2">
+          <a href="{{ url_for('post_item') }}?type=lost" class="btn btn-outline-danger rounded-pill px-3 fw-semibold">
+            Report Lost
+          </a>
+          <a href="{{ url_for('post_item') }}?type=found" class="btn btn-success rounded-pill px-3 fw-semibold">
+            Report Found
+          </a>
+        </div>
+      </div>
+    </div>
       {% for item in items %}
         {% set cat = (item.category or '')|lower %}
         <div class="col-12 col-sm-6 col-lg-3">
