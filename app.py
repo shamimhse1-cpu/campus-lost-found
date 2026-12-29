@@ -1,5 +1,7 @@
 import os
+import smtplib
 from datetime import datetime
+from email.message import EmailMessage
 from functools import wraps
 import requests
 from flask import (
@@ -133,41 +135,70 @@ def upload_to_cloudinary(file_storage):
 
 
 def send_match_email(to_email, subject, text_body, reply_to=None):
-    api_key = (os.environ.get("RESEND_API_KEY") or "").strip()
-    from_email = (os.environ.get("MAIL_FROM") or "onboarding@resend.dev").strip()
-    if not api_key or not to_email or "@" not in to_email:
+    to_addr = (to_email or "").strip()
+    if "@" not in to_addr:
         return False
 
-    payload = {
-        "from": from_email,
-        "to": [to_email.strip()],
-        "subject": subject,
-        "text": text_body,
-    }
-    if reply_to and "@" in reply_to:
-        payload["reply_to"] = reply_to.strip()
+    # 1. Try Resend if RESEND_API_KEY is configured
+    api_key = (os.environ.get("RESEND_API_KEY") or "").strip()
+    from_email = (
+        os.environ.get("MAIL_FROM")
+        or os.environ.get("MAIL_USERNAME")
+        or "onboarding@resend.dev"
+    ).strip()
 
-    try:
-        resp = requests.post(
-            "https://api.resend.com/emails",
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            json=payload,
-            timeout=10,
-        )
-        if not resp.ok:
+    if api_key:
+        payload = {
+            "from": from_email,
+            "to": [to_addr],
+            "subject": subject,
+            "text": text_body,
+        }
+        if reply_to and "@" in reply_to:
+            payload["reply_to"] = reply_to.strip()
+        try:
+            resp = requests.post(
+                "https://api.resend.com/emails",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+                timeout=10,
+            )
+            if resp.ok:
+                return True
             app.logger.warning(
                 "Resend error for %s (%s): %s",
-                to_email,
+                to_addr,
                 resp.status_code,
                 resp.text[:300],
             )
-            return False
+        except requests.RequestException as exc:
+            app.logger.warning("Resend request failed for %s: %s", to_addr, exc)
+
+    # 2. Fallback to Gmail SMTP using MAIL_USERNAME & MAIL_APP_PASSWORD
+    smtp_user = (os.environ.get("MAIL_USERNAME") or "").strip()
+    smtp_pass = (os.environ.get("MAIL_APP_PASSWORD") or "").strip()
+    if not smtp_user or not smtp_pass:
+        app.logger.warning("Email skipped: MAIL_USERNAME or MAIL_APP_PASSWORD is missing.")
+        return False
+
+    msg = EmailMessage()
+    msg["From"] = smtp_user
+    msg["To"] = to_addr
+    msg["Subject"] = subject
+    if reply_to and "@" in reply_to:
+        msg["Reply-To"] = reply_to.strip()
+    msg.set_content(text_body)
+
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=10) as server:
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
         return True
-    except requests.RequestException as exc:
-        app.logger.warning("Match email failed for %s: %s", to_email, exc)
+    except Exception as exc:
+        app.logger.warning("SMTP email failed for %s: %s", to_addr, exc)
         return False
 
 
