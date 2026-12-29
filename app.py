@@ -1,7 +1,18 @@
 import os
+from datetime import datetime
+from functools import wraps
 import requests
-from flask import Flask, flash, redirect, render_template, request, url_for
+from flask import (
+    Flask,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "campus-lost-found-secret-key")
@@ -15,6 +26,21 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)
 
+ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
+ADMIN_PASSWORD_HASH = generate_password_hash(
+    os.environ.get("ADMIN_PASSWORD", "admin123")
+)
+
+CATEGORIES = [
+    "ID Cards",
+    "Mobile & Tech",
+    "Keys",
+    "Bags & Wallets",
+    "Books & Stationery",
+    "Watches & Accessories",
+    "Others",
+]
+
 
 class Item(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -24,18 +50,66 @@ class Item(db.Model):
     location = db.Column(db.String(160), nullable=False)
     description = db.Column(db.Text, nullable=True)
     reporter_name = db.Column(db.String(120), nullable=True)
-    contact = db.Column(db.String(120), nullable=False)
-    image_url = db.Column(db.String(500), nullable=True)
+    contact_info = db.Column(db.String(120), nullable=False)
+    image_data = db.Column(db.Text, nullable=True)
     status = db.Column(db.String(20), default="open", nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
 
-with app.app_context():
-    db.create_all()
+def init_db_safe():
+    try:
+        with app.app_context():
+            db.create_all()
+    except Exception as exc:
+        app.logger.warning("DB init skipped: %s", exc)
+
+
+init_db_safe()
+
+
+def admin_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get("is_admin"):
+            flash("Please log in to access the Admin Panel.", "warning")
+            return redirect(url_for("admin_login", next=request.path))
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def compute_matches(all_items):
+    open_lost = [i for i in all_items if i.item_type == "lost" and i.status == "open"]
+    open_found = [i for i in all_items if i.item_type == "found" and i.status == "open"]
+    matches = []
+    for l_item in open_lost:
+        for f_item in open_found:
+            if (l_item.category or "").lower() == (f_item.category or "").lower():
+                same_loc = (
+                    (l_item.location or "").lower() in (f_item.location or "").lower()
+                    or (f_item.location or "").lower() in (l_item.location or "").lower()
+                )
+                same_title = (
+                    (l_item.title or "").lower() in (f_item.title or "").lower()
+                    or (f_item.title or "").lower() in (l_item.title or "").lower()
+                )
+                if same_loc or same_title:
+                    matches.append(
+                        {
+                            "lost_item": l_item,
+                            "found_item": f_item,
+                            "category": l_item.category,
+                            "location": l_item.location,
+                        }
+                    )
+    return matches
 
 
 def upload_to_cloudinary(file_storage):
     cloud_name = os.environ.get("CLOUDINARY_CLOUD_NAME")
-    upload_preset = os.environ.get("CLOUDINARY_UPLOAD_PRESET", "campus_lost_found_preset")
+    upload_preset = os.environ.get(
+        "CLOUDINARY_UPLOAD_PRESET", "campus_lost_found_preset"
+    )
     if not cloud_name or not upload_preset:
         return None, "Cloudinary environment variables are missing on Vercel."
 
@@ -57,7 +131,7 @@ def upload_to_cloudinary(file_storage):
         return None, f"Cloudinary request failed: {exc}"
 
     if not resp.ok:
-        return None, f"Cloudinary upload failed ({resp.status_code}): {resp.text[:200]}"
+        return None, f"Cloudinary error ({resp.status_code}): {resp.text[:200]}"
 
     secure_url = resp.json().get("secure_url")
     if not secure_url:
@@ -67,23 +141,77 @@ def upload_to_cloudinary(file_storage):
 
 @app.route("/")
 def index():
-    items = Item.query.order_by(Item.id.desc()).all()
-    return render_template("index.html", items=items)
+    all_items = Item.query.order_by(Item.id.desc()).all()
+    match_notifications = compute_matches(all_items)
+
+    stats = {
+        "total": len(all_items),
+        "lost": sum(1 for i in all_items if i.item_type == "lost"),
+        "found": sum(1 for i in all_items if i.item_type == "found"),
+        "active_matches": len(match_notifications),
+    }
+
+    search_query = (request.args.get("q") or "").strip()
+    active_type = (request.args.get("type") or "all").strip().lower()
+    active_status = (request.args.get("status") or "all").strip().lower()
+    active_category = (request.args.get("category") or "all").strip()
+
+    filtered = all_items
+    if active_type in ("lost", "found"):
+        filtered = [i for i in filtered if i.item_type == active_type]
+    if active_status in ("open", "resolved"):
+        filtered = [i for i in filtered if i.status == active_status]
+    if active_category and active_category.lower() != "all":
+        filtered = [
+            i for i in filtered if (i.category or "").lower() == active_category.lower()
+        ]
+    if search_query:
+        q = search_query.lower()
+        filtered = [
+            i
+            for i in filtered
+            if q in (i.title or "").lower()
+            or q in (i.location or "").lower()
+            or q in (i.category or "").lower()
+            or q in (i.reporter_name or "").lower()
+            or q in (i.description or "").lower()
+        ]
+
+    return render_template(
+        "index.html",
+        items=filtered,
+        stats=stats,
+        categories=CATEGORIES,
+        active_category=active_category,
+        active_type=active_type,
+        active_status=active_status,
+        search_query=search_query,
+        match_notifications=match_notifications,
+        match_notification_count=len(match_notifications),
+        is_admin=bool(session.get("is_admin")),
+    )
 
 
 @app.route("/post", methods=["GET", "POST"])
 def post_item():
     if request.method == "POST":
-        item_type = (request.form.get("item_type") or "lost").strip()
+        item_type = (request.form.get("item_type") or "lost").strip().lower()
         category = (request.form.get("category") or "Others").strip()
         title = (request.form.get("title") or "").strip()
         location = (request.form.get("location") or "").strip()
         description = (request.form.get("description") or "").strip() or None
-        reporter_name = (request.form.get("reporter_name") or "").strip() or None
-        contact = (request.form.get("contact") or "").strip()
-        image_url = (request.form.get("image_url") or "").strip() or None
+        reporter_name = (request.form.get("reporter_name") or "").strip() or "Anonymous"
+        contact_info = (
+            request.form.get("contact_info") or request.form.get("contact") or ""
+        ).strip()
+        image_data = (
+            request.form.get("image_data") or request.form.get("image_url") or ""
+        ).strip() or None
 
-        if not title or not location or not contact:
+        if item_type not in ("lost", "found"):
+            item_type = "lost"
+
+        if not title or not location or not contact_info:
             flash("Title, location, and contact are required.", "warning")
             return redirect(url_for("post_item"))
 
@@ -93,5 +221,95 @@ def post_item():
             Item.status == "open",
         ).first()
         if existing:
-            flash("A similar open report with the same title and location already exists.", "warning")
-            return redirect
+            flash(
+                "A similar open report with the same title and location already exists.",
+                "warning",
+            )
+            return redirect(url_for("post_item"))
+
+        photo_file = request.files.get("photo_file")
+        if photo_file and photo_file.filename:
+            uploaded_url, err = upload_to_cloudinary(photo_file)
+            if err:
+                flash(err, "danger")
+                return redirect(url_for("post_item"))
+            image_data = uploaded_url
+
+        new_item = Item(
+            item_type=item_type,
+            category=category,
+            title=title,
+            location=location,
+            description=description,
+            reporter_name=reporter_name,
+            contact_info=contact_info,
+            image_data=image_data,
+            status="open",
+        )
+        db.session.add(new_item)
+        db.session.commit()
+
+        flash("Report submitted successfully!", "success")
+        return redirect(url_for("index"))
+
+    return render_template("post_item.html", categories=CATEGORIES)
+
+
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    if request.method == "POST":
+        username = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+        if username == ADMIN_USERNAME and check_password_hash(
+            ADMIN_PASSWORD_HASH, password
+        ):
+            session["is_admin"] = True
+            flash("Logged in to Admin Panel.", "success")
+            return redirect(request.args.get("next") or url_for("admin_dashboard"))
+        flash("Invalid admin credentials.", "danger")
+    return render_template("admin_login.html")
+
+
+@app.route("/admin/logout")
+def admin_logout():
+    session.pop("is_admin", None)
+    flash("Logged out.", "info")
+    return redirect(url_for("index"))
+
+
+@app.route("/admin")
+@admin_required
+def admin_dashboard():
+    items = Item.query.order_by(Item.id.desc()).all()
+    open_count = sum(1 for i in items if i.status == "open")
+    resolved_count = sum(1 for i in items if i.status == "resolved")
+    return render_template(
+        "admin.html",
+        items=items,
+        open_count=open_count,
+        resolved_count=resolved_count,
+    )
+
+
+@app.route("/admin/item/<int:item_id>/resolve", methods=["POST"])
+@admin_required
+def resolve_item(item_id):
+    item = Item.query.get_or_404(item_id)
+    item.status = "resolved" if item.status == "open" else "open"
+    db.session.commit()
+    flash(f"Report #{item.id} marked as {item.status}.", "success")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/admin/item/<int:item_id>/delete", methods=["POST"])
+@admin_required
+def delete_item(item_id):
+    item = Item.query.get_or_404(item_id)
+    db.session.delete(item)
+    db.session.commit()
+    flash(f"Report #{item.id} deleted.", "info")
+    return redirect(url_for("admin_dashboard"))
+
+
+if __name__ == "__main__":
+    app.run(debug=True)
