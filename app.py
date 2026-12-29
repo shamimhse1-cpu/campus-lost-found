@@ -281,7 +281,26 @@ def post_item():
         db.session.add(new_item)
         db.session.commit()
 
+        # ১. সাবমিট করার সাথে সাথেই রিপোর্টারের মেইলে কনফার্মেশন পাঠানো
+        if contact_info and "@" in contact_info:
+            confirm_body = (
+                f"Your {item_type.upper()} report has been received on Campus Lost & Found.\n\n"
+                f"Report ID: #{new_item.id}\n"
+                f"Category: {category}\n"
+                f"Title: {title}\n"
+                f"Location: {location}\n"
+                f"Status: {new_item.status}\n\n"
+                f"We will also notify you if a matching item is posted."
+            )
+            send_match_email(
+                contact_info,
+                f"Report Received (#{new_item.id}) — Campus Lost & Found",
+                confirm_body,
+            )
+
+        # ২. ম্যাচ পাওয়া গেলে ম্যাচ অ্যালার্ট মেইল পাঠানো
         all_items = Item.query.order_by(Item.id.desc()).all()
+        sent_to = set()
         for m in compute_matches(all_items):
             l_item = m["lost_item"]
             f_item = m["found_item"]
@@ -292,12 +311,19 @@ def post_item():
                     f"Lost: #{l_item.id} {l_item.title} ({l_item.contact_info})\n"
                     f"Found: #{f_item.id} {f_item.title} ({f_item.contact_info})"
                 )
-                send_match_email(
-                    l_item.contact_info, "Possible Lost & Found Match", body
-                )
-                send_match_email(
-                    f_item.contact_info, "Possible Lost & Found Match", body
-                )
+                for target, other in (
+                    (l_item.contact_info, f_item.contact_info),
+                    (f_item.contact_info, l_item.contact_info),
+                ):
+                    key = (target or "").strip().lower()
+                    if key and "@" in key and key not in sent_to:
+                        if send_match_email(
+                            target,
+                            "Possible Lost & Found Match",
+                            body,
+                            reply_to=other,
+                        ):
+                            sent_to.add(key)
 
         flash("Report submitted successfully!", "success")
         return redirect(url_for("index"))
