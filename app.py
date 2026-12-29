@@ -87,23 +87,14 @@ def compute_matches(all_items):
     for l_item in open_lost:
         for f_item in open_found:
             if (l_item.category or "").lower() == (f_item.category or "").lower():
-                same_loc = (
-                    (l_item.location or "").lower() in (f_item.location or "").lower()
-                    or (f_item.location or "").lower() in (l_item.location or "").lower()
+                matches.append(
+                    {
+                        "lost_item": l_item,
+                        "found_item": f_item,
+                        "category": l_item.category,
+                        "location": f_item.location or l_item.location,
+                    }
                 )
-                same_title = (
-                    (l_item.title or "").lower() in (f_item.title or "").lower()
-                    or (f_item.title or "").lower() in (l_item.title or "").lower()
-                )
-                if same_loc or same_title:
-                    matches.append(
-                        {
-                            "lost_item": l_item,
-                            "found_item": f_item,
-                            "category": l_item.category,
-                            "location": l_item.location,
-                        }
-                    )
     return matches
 
 
@@ -242,13 +233,16 @@ def post_item():
             return redirect(url_for("post_item"))
 
         existing = Item.query.filter(
+            Item.item_type == item_type,
+            Item.category == category,
             db.func.lower(Item.title) == title.lower(),
             db.func.lower(Item.location) == location.lower(),
+            db.func.lower(Item.contact_info) == contact_info.lower(),
             Item.status == "open",
         ).first()
         if existing:
             flash(
-                "A similar open report with the same title and location already exists.",
+                "You already have an open report with the same type, category, title, and location.",
                 "warning",
             )
             return redirect(url_for("post_item"))
