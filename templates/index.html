@@ -10,60 +10,34 @@
     body {
       padding-top: 72px;
       background-color: #f6f7f9;
+      color: #111827;
     }
-   .top-header .navbar-brand {
-  color: #ffffff !important;
-}
-.top-header .btn-outline-dark {
-  color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.45);
-}
-.top-header .btn-outline-dark:hover {
-  background-color: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-  border-color: #ffffff;
-}
     .top-header {
-  background: linear-gradient(135deg, #1e3a8a 0%, #312e81 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-}
-.top-header .navbar-brand {
-  color: #ffffff !important;
-}
-.top-header .header-search {
-  background-color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  color: #111827;
-}
-.top-header .btn-outline-dark {
-  color: #ffffff !important;
-  border-color: rgba(255, 255, 255, 0.55) !important;
-  background-color: rgba(255, 255, 255, 0.08);
-}
-.top-header .btn-outline-dark:hover {
-  background-color: #ffffff !important;
-  color: #1e3a8a !important;
-  border-color: #ffffff !important;
-}
-.top-header .btn-outline-danger {
-  color: #fecaca !important;
-  border-color: rgba(254, 202, 202, 0.65) !important;
-  background-color: rgba(220, 38, 38, 0.22);
-}
-.top-header .btn-outline-danger:hover {
-  background-color: #dc2626 !important;
-  color: #ffffff !important;
-  border-color: #dc2626 !important;
-}
+      background: linear-gradient(135deg, #1e3a8a 0%, #312e81 100%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .top-header .navbar-brand {
+      color: #ffffff !important;
+    }
+    .header-search {
+      width: 320px;
+      max-width: 100%;
+      background-color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      border-radius: 999px;
+      padding: 0.35rem 1rem;
+      font-size: 0.88rem;
+      color: #111827;
+    }
     .category-sticky {
       position: sticky;
-      top: 66px;
+      top: 64px;
       z-index: 1020;
       background-color: #ffffff;
       border: 1px solid #e5e7eb;
       border-radius: 14px;
       padding: 0.65rem 0.85rem;
-      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
     }
     .cat-pill {
       border: 1px solid #e5e7eb;
@@ -95,12 +69,12 @@
     }
     .item-img {
       width: 100%;
-      height: 220px;
+      height: 180px;
       object-fit: cover;
       background-color: #e8eefc;
     }
     .photo-placeholder {
-      height: 220px;
+      height: 180px;
       background-color: #e8eefc;
       color: #2563eb;
       display: flex;
@@ -111,8 +85,8 @@
       padding: 1rem;
     }
     .photo-placeholder .icon-box {
-      width: 26px;
-      height: 36px;
+      width: 24px;
+      height: 34px;
       border: 2px solid #2563eb;
       border-radius: 4px;
       margin-bottom: 0.5rem;
@@ -127,7 +101,7 @@
 <body class="d-flex flex-column min-vh-100">
   {% set all_items = items if items is defined and items else [] %}
   {% set notifs = match_notifications if match_notifications is defined and match_notifications else [] %}
-  {% set unread_total = unread_count if unread_count is defined and unread_count is not none else (notifs | length) %}
+  {% set unread_total = match_notification_count if match_notification_count is defined else (notifs | length) %}
   {% set active_cat = request.args.get('category', '') %}
   {% set cur_type = request.args.get('type', '') %}
   {% set cur_status = request.args.get('status', '') %}
@@ -138,8 +112,8 @@
 
   <nav class="navbar top-header fixed-top py-2 shadow-sm">
     <div class="container d-flex align-items-center justify-content-between gap-3">
-      <div class="d-flex align-items-center gap-3 flex-grow-1">
-        <a class="navbar-brand fw-bold text-dark m-0 text-nowrap" href="{{ url_for('index') }}">🎓 Campus Lost &amp; Found</a>
+      <div class="d-flex align-items-center gap-3 flex-grow-1 min-w-0">
+        <a class="navbar-brand fw-bold m-0 text-nowrap" href="{{ url_for('index') }}">🎓 Campus Lost &amp; Found</a>
         <form method="GET" action="{{ url_for('index') }}" class="d-none d-md-block flex-grow-1" style="max-width: 340px;">
           <input type="text" name="q" value="{{ cur_q }}" class="header-search w-100" placeholder="Search lost or found items...">
           {% if active_cat %}<input type="hidden" name="category" value="{{ active_cat }}">{% endif %}
@@ -187,13 +161,13 @@
           </div>
         </div>
 
-        <span class="badge bg-light text-dark border rounded-pill px-3 py-2 text-nowrap">Northern University</span>
-
         {% if is_admin or session.get('is_admin') %}
           <a href="{{ url_for('admin_dashboard') }}" class="btn btn-outline-light btn-sm rounded-3 px-2 text-nowrap">Admin</a>
           <a href="{{ url_for('admin_logout') }}" class="btn btn-danger btn-sm rounded-3 px-2 text-nowrap">Logout</a>
         {% endif %}
       </div>
+    </div>
+  </nav>
 
   <main class="container py-4 flex-grow-1">
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -206,7 +180,8 @@
         {% endfor %}
       {% endif %}
     {% endwith %}
-          {% set total_posts = stats.total if stats is defined and stats.total is defined else (all_items | length) %}
+
+    {% set total_posts = stats.total if stats is defined and stats.total is defined else (all_items | length) %}
     {% set lost_total = stats.lost if stats is defined and stats.lost is defined else (all_items | selectattr('item_type', 'equalto', 'lost') | list | length) %}
     {% set found_total = stats.found if stats is defined and stats.found is defined else (all_items | selectattr('item_type', 'equalto', 'found') | list | length) %}
     {% set matches_total = stats.active_matches if stats is defined and stats.active_matches is defined else (notifs | length) %}
@@ -245,17 +220,15 @@
         </div>
       </div>
     </div>
+
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
       <div class="small text-muted fw-semibold">Quick Report</div>
       <div class="d-flex flex-wrap gap-2">
-        <a href="/post?type=lost" class="btn btn-danger btn-sm fw-semibold rounded-pill px-3">
-          + Post Lost Item
-        </a>
-        <a href="/post?type=found" class="btn btn-success btn-sm fw-semibold rounded-pill px-3">
-          + Post Found Item
-        </a>
+        <a href="/post?type=lost" class="btn btn-danger btn-sm fw-semibold rounded-pill px-3">+ Post Lost Item</a>
+        <a href="/post?type=found" class="btn btn-success btn-sm fw-semibold rounded-pill px-3">+ Post Found Item</a>
       </div>
     </div>
+
     <div class="category-sticky mb-4">
       <div class="d-flex flex-wrap gap-2">
         <a href="{{ url_for('index', q=cur_q, type=cur_type, status=cur_status, zone=cur_zone, date=cur_date) }}" class="cat-pill {{ 'active' if not active_cat or active_cat.lower() == 'all' }}">All Items</a>
@@ -270,7 +243,6 @@
         <h1 class="h4 fw-bold text-dark mb-0">Active Lost &amp; Found Board</h1>
         <div class="text-muted small">Showing {{ all_items | length }} item(s) • Active Matches: {{ notifs | length }}</div>
       </div>
-      
 
       <form method="GET" action="{{ url_for('index') }}" class="d-flex flex-wrap align-items-center gap-2">
         {% if cur_q %}<input type="hidden" name="q" value="{{ cur_q }}">{% endif %}
@@ -308,9 +280,19 @@
           <div class="col-12 col-sm-6 col-lg-3">
             <div class="card item-card shadow-sm h-100">
               {% if item.image_url is defined and item.image_url %}
-                <img src="{{ item.image_url }}" class="item-img" alt="{{ item.title }}">
+                <img src="{{ item.image_url }}" class="item-img" alt="{{ item.title }}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                <div class="photo-placeholder" style="display: none;">
+                  <div class="icon-box"></div>
+                  <div class="fw-bold small text-uppercase">{{ item.category or 'ITEM' }}</div>
+                  <div class="small text-muted">(No Photo Uploaded)</div>
+                </div>
               {% elif item.image_data is defined and item.image_data and (item.image_data.startswith('data:image') or item.image_data.startswith('http://') or item.image_data.startswith('https://')) %}
-                <img src="{{ item.image_data }}" class="item-img" alt="{{ item.title }}">
+                <img src="{{ item.image_data }}" class="item-img" alt="{{ item.title }}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                <div class="photo-placeholder" style="display: none;">
+                  <div class="icon-box"></div>
+                  <div class="fw-bold small text-uppercase">{{ item.category or 'ITEM' }}</div>
+                  <div class="small text-muted">(No Photo Uploaded)</div>
+                </div>
               {% else %}
                 <div class="photo-placeholder">
                   <div class="icon-box"></div>
@@ -343,7 +325,7 @@
                     <div class="text-muted"><strong>Reporter:</strong> {{ item.reporter_name }}</div>
                   {% endif %}
                   {% if item.contact_info is defined and item.contact_info %}
-                    <div class="text-muted"><strong>Contact:</strong> {{ item.contact_info }}</div>
+                    <div class="text-muted text-truncate" title="{{ item.contact_info }}"><strong>Contact:</strong> {{ item.contact_info }}</div>
                   {% endif %}
                 </div>
               </div>
