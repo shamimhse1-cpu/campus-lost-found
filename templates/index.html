@@ -165,16 +165,25 @@
             </div>
             {% if notifs %}
               {% for n in notifs %}
+                {% set l_item = n.lost_item if n.lost_item is defined else None %}
+                {% set f_item = n.found_item if n.found_item is defined else None %}
                 <div class="px-2 py-2 border-bottom small">
-                  <div class="fw-semibold text-dark">{{ n.title if n.title is defined else 'Possible Match' }}</div>
-                  <div class="text-muted">{{ n.message if n.message is defined else n }}</div>
+                  <div class="fw-semibold text-dark">
+                    Possible Match • {{ n.category if n.category is defined else 'Item' }}
+                  </div>
+                  <div class="text-muted">
+                    Lost #{{ l_item.id if l_item else '?' }} ({{ l_item.title if l_item else '' }})
+                    ↔ Found #{{ f_item.id if f_item else '?' }} ({{ f_item.title if f_item else '' }})
+                  </div>
+                  <div class="text-secondary">
+                    📍 {{ n.location if n.location is defined else '' }}
+                    {% if f_item and f_item.contact_info %} • 📞 {{ f_item.contact_info }}{% endif %}
+                  </div>
                 </div>
               {% endfor %}
             {% else %}
               <div class="px-2 py-3 text-center text-muted small">No match notifications yet.</div>
             {% endif %}
-          </div>
-        </div>
 
         <span class="badge bg-light text-dark border rounded-pill px-3 py-2 d-none d-sm-inline">Northern University</span>
 
@@ -296,7 +305,7 @@
     {% if all_items %}
       <div class="row g-4">
         {% for item in all_items %}
-          <div class="col-12 col-md-6 col-lg-4">
+          <div class="col-12 col-sm-6 col-lg-3">
             <div class="card item-card shadow-sm h-100">
               {% if item.image_url is defined and item.image_url %}
                 <img src="{{ item.image_url }}" class="item-img" alt="{{ item.title }}">
