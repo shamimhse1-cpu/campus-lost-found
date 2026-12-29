@@ -47,14 +47,10 @@
             <div class="col-md-6">
               <label class="form-label fw-semibold">Report Type</label>
               <select class="form-select" name="item_type" required>
-                <option value="lost">Lost</option>
-                <option value="found">Found</option>
+                <option value="lost" {{ 'selected' if request.args.get('type', 'lost')|lower == 'lost' }}>Lost</option>
+                <option value="found" {{ 'selected' if request.args.get('type')|lower == 'found' }}>Found</option>
               </select>
             </div>
-            <select class="form-select" name="item_type" required>
-  <option value="lost" {{ 'selected' if request.args.get('type', 'lost')|lower == 'lost' }}>Lost</option>
-  <option value="found" {{ 'selected' if request.args.get('type')|lower == 'found' }}>Found</option>
-</select>
             <div class="col-md-6">
               <label class="form-label fw-semibold">Category</label>
               <select class="form-select" name="category" required>
