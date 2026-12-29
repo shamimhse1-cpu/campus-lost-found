@@ -132,28 +132,43 @@ def upload_to_cloudinary(file_storage):
     return secure_url, None
 
 
-def send_match_email(to_email, subject, text_body):
-    api_key = os.environ.get("RESEND_API_KEY")
-    from_email = os.environ.get("MAIL_FROM", "onboarding@resend.dev")
+def send_match_email(to_email, subject, text_body, reply_to=None):
+    api_key = (os.environ.get("RESEND_API_KEY") or "").strip()
+    from_email = (os.environ.get("MAIL_FROM") or "onboarding@resend.dev").strip()
     if not api_key or not to_email or "@" not in to_email:
-        return
+        return False
+
+    payload = {
+        "from": from_email,
+        "to": [to_email.strip()],
+        "subject": subject,
+        "text": text_body,
+    }
+    if reply_to and "@" in reply_to:
+        payload["reply_to"] = reply_to.strip()
+
     try:
-        requests.post(
+        resp = requests.post(
             "https://api.resend.com/emails",
             headers={
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
             },
-            json={
-                "from": from_email,
-                "to": [to_email],
-                "subject": subject,
-                "text": text_body,
-            },
+            json=payload,
             timeout=10,
         )
+        if not resp.ok:
+            app.logger.warning(
+                "Resend error for %s (%s): %s",
+                to_email,
+                resp.status_code,
+                resp.text[:300],
+            )
+            return False
+        return True
     except requests.RequestException as exc:
-        app.logger.warning("Match email failed: %s", exc)
+        app.logger.warning("Match email failed for %s: %s", to_email, exc)
+        return False
 
 
 @app.route("/")
@@ -281,49 +296,53 @@ def post_item():
         db.session.add(new_item)
         db.session.commit()
 
-        # ১. সাবমিট করার সাথে সাথেই রিপোর্টারের মেইলে কনফার্মেশন পাঠানো
-        if contact_info and "@" in contact_info:
-            confirm_body = (
-                f"Your {item_type.upper()} report has been received on Campus Lost & Found.\n\n"
-                f"Report ID: #{new_item.id}\n"
-                f"Category: {category}\n"
-                f"Title: {title}\n"
-                f"Location: {location}\n"
-                f"Status: {new_item.status}\n\n"
-                f"We will also notify you if a matching item is posted."
-            )
-            send_match_email(
-                contact_info,
-                f"Report Received (#{new_item.id}) — Campus Lost & Found",
-                confirm_body,
-            )
-
-        # ২. ম্যাচ পাওয়া গেলে ম্যাচ অ্যালার্ট মেইল পাঠানো
-        all_items = Item.query.order_by(Item.id.desc()).all()
-        sent_to = set()
-        for m in compute_matches(all_items):
-            l_item = m["lost_item"]
-            f_item = m["found_item"]
-            if new_item.id in (l_item.id, f_item.id):
-                body = (
-                    f"Possible match found on Campus Lost & Found!\n"
-                    f"Category: {m['category']} | Location: {m['location']}\n"
-                    f"Lost: #{l_item.id} {l_item.title} ({l_item.contact_info})\n"
-                    f"Found: #{f_item.id} {f_item.title} ({f_item.contact_info})"
+        try:
+            # ১. সাবমিট করার সাথে সাথেই রিপোর্টারের মেইলে কনফার্মেশন পাঠানো
+            if contact_info and "@" in contact_info:
+                confirm_body = (
+                    f"Your {item_type.upper()} report has been received on Campus Lost & Found.\n\n"
+                    f"Report ID: #{new_item.id}\n"
+                    f"Category: {category}\n"
+                    f"Title: {title}\n"
+                    f"Location: {location}\n"
+                    f"Status: {new_item.status}\n\n"
+                    f"We will also notify you if a matching item is posted."
                 )
-                for target, other in (
-                    (l_item.contact_info, f_item.contact_info),
-                    (f_item.contact_info, l_item.contact_info),
-                ):
-                    key = (target or "").strip().lower()
-                    if key and "@" in key and key not in sent_to:
-                        if send_match_email(
-                            target,
-                            "Possible Lost & Found Match",
-                            body,
-                            reply_to=other,
-                        ):
-                            sent_to.add(key)
+                send_match_email(
+                    contact_info,
+                    f"Report Received (#{new_item.id}) — Campus Lost & Found",
+                    confirm_body,
+                )
+
+            # ২. ম্যাচ পাওয়া গেলে ম্যাচ অ্যালার্ট মেইল পাঠানো
+            all_items = Item.query.order_by(Item.id.desc()).all()
+            sent_to = set()
+            for m in compute_matches(all_items):
+                l_item = m.get("lost_item")
+                f_item = m.get("found_item")
+                if not l_item or not f_item:
+                    continue
+                if new_item.id in (l_item.id, f_item.id):
+                    l_contact = (l_item.contact_info or "").strip()
+                    f_contact = (f_item.contact_info or "").strip()
+                    body = (
+                        f"Possible match found on Campus Lost & Found!\n"
+                        f"Category: {m.get('category', category)} | Location: {m.get('location', location)}\n"
+                        f"Lost: #{l_item.id} {l_item.title} ({l_contact})\n"
+                        f"Found: #{f_item.id} {f_item.title} ({f_contact})"
+                    )
+                    for target, other in ((l_contact, f_contact), (f_contact, l_contact)):
+                        key = target.lower()
+                        if key and "@" in key and key not in sent_to:
+                            if send_match_email(
+                                target,
+                                "Possible Lost & Found Match",
+                                body,
+                                reply_to=other if "@" in other else None,
+                            ):
+                                sent_to.add(key)
+        except Exception as exc:
+            app.logger.exception("Post-submit email notification error: %s", exc)
 
         flash("Report submitted successfully!", "success")
         return redirect(url_for("index"))
