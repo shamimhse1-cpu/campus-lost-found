@@ -149,8 +149,11 @@
                     Lost #{{ l_item.id if l_item else '?' }} ({{ l_item.title if l_item else '' }})
                     ↔ Found #{{ f_item.id if f_item else '?' }} ({{ f_item.title if f_item else '' }})
                   </div>
-                  <div class="text-secondary">
-                    📍 {{ n.location if n.location is defined else '' }}
+                  <div class="text-secondary d-flex align-items-center gap-1 mt-1">
+                    <img src="{{ url_for('static', filename='images/location-2955.svg') }}"
+                         width="12" height="12" alt="" aria-hidden="true"
+                         style="flex-shrink: 0; object-fit: contain;">
+                    <span>{{ n.location if n.location is defined else '' }}</span>
                     {% if f_item and f_item.contact_info %} • 📞 {{ f_item.contact_info }}{% endif %}
                   </div>
                 </div>
@@ -312,7 +315,12 @@
                 </div>
 
                 <h6 class="card-title fw-bold text-dark mb-1">{{ item.title }}</h6>
-                <div class="text-muted small mb-2">📍 {{ item.location }}</div>
+                <div class="text-muted small mb-2 d-flex align-items-center gap-1">
+                <img src="{{ url_for('static', filename='images/location-2955.svg') }}"
+                     width="14" height="14" alt="" aria-hidden="true"
+                     style="flex-shrink: 0; object-fit: contain;">
+                <span class="text-truncate" title="{{ item.location }}">{{ item.location }}</span>
+              </div>
 
                 {% if item.description is defined and item.description %}
                   <p class="card-text small text-secondary flex-grow-1 mb-3">{{ item.description }}</p>
