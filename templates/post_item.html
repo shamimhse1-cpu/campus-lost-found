@@ -1,97 +1,298 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Report Item - Campus Lost &amp; Found</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
-</head>
-<body class="bg-light">
-  <nav class="navbar navbar-dark bg-dark shadow-sm mb-4">
-    <div class="container">
-      <a class="navbar-brand fw-bold" href="{{ url_for('index') }}">Campus Lost &amp; Found</a>
-      <a class="btn btn-outline-light btn-sm" href="{{ url_for('index') }}">Back to Board</a>
-    </div>
-  </nav>
+import os
+from datetime import datetime
+from functools import wraps
+import requests
+from flask import (
+    Flask,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import check_password_hash, generate_password_hash
 
-  <div class="container pb-5">
-    <div class="row justify-content-center">
-      <div class="col-lg-8">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-          {% for category, message in messages %}
-            <div class="alert alert-{{ 'danger' if category == 'error' else category }} alert-dismissible fade show">
-              {{ message }}
-              <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-          {% endfor %}
-        {% endwith %}
+app = Flask(__name__)
+app.secret_key = os.environ.get("SECRET_KEY", "campus-lost-found-secret-key")
 
-        <div class="card border-0 shadow-sm">
-          <div class="card-body p-4">
-            <h3 class="fw-bold mb-1">Report a Lost or Found Item</h3>
-            <p class="text-muted mb-4">Photo is optional—category placeholders display automatically when omitted.</p>
+database_url = os.environ.get("DATABASE_URL", "sqlite:///campus_lost_found.db")
+if database_url.startswith("postgres://"):
+    database_url = database_url.replace("postgres://", "postgresql://", 1)
 
-            <form method="POST" action="{{ url_for('post_item') }}" enctype="multipart/form-data">
-              <div class="row g-3">
-                <div class="col-md-6">
-                  <label class="form-label fw-semibold">Report Type</label>
-                  <select class="form-select" name="item_type" required>
-                    <option value="lost">Lost</option>
-                    <option value="found">Found</option>
-                  </select>
-                </div>
+app.config["SQLALCHEMY_DATABASE_URI"] = database_url
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
-                <div class="col-md-6">
-                  <label class="form-label fw-semibold">Category</label>
-                  <select class="form-select" name="category" required>
-                    {% for cat in categories %}
-                      <option value="{{ cat }}">{{ cat }}</option>
-                    {% endfor %}
-                  </select>
-                </div>
+db = SQLAlchemy(app)
 
-                <div class="col-12">
-                  <label class="form-label fw-semibold">Item Title</label>
-                  <input type="text" class="form-control" name="title" required />
-                </div>
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin123")
+ADMIN_PASSWORD_HASH = generate_password_hash(ADMIN_PASSWORD)
 
-                <div class="col-md-6">
-                  <label class="form-label fw-semibold">Campus Location / Zone</label>
-                  <input type="text" class="form-control" name="location" required />
-                </div>
+CATEGORIES = [
+    "ID Cards",
+    "Mobile & Tech",
+    "Keys",
+    "Bags & Wallets",
+    "Books & Stationery",
+    "Watches & Accessories",
+    "Others",
+]
 
-                <div class="col-md-6">
-                  <label class="form-label fw-semibold">Choose Photo (Optional)</label>
-                  <input type="file" class="form-control" name="photo_file" accept="image/*" />
-                  <input type="url" class="form-control mt-2" name="image_data" placeholder="Or paste Photo URL (optional)" />
-                </div>
 
-                <div class="col-12">
-                  <label class="form-label fw-semibold">Identifying Details</label>
-                  <textarea class="form-control" name="description" rows="3"></textarea>
-                </div>
+class Item(db.Model):
+    __tablename__ = "item"
 
-                <div class="col-md-6">
-                  <label class="form-label fw-semibold">Your Name</label>
-                  <input type="text" class="form-control" name="reporter_name" value="Shamim Hossain" />
-                </div>
+    id = db.Column(db.Integer, primary_key=True)
+    item_type = db.Column(db.String(20), nullable=False)
+    category = db.Column(db.String(80), nullable=False)
+    title = db.Column(db.String(160), nullable=False)
+    location = db.Column(db.String(160), nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    reporter_name = db.Column(db.String(120), nullable=True)
+    contact = db.Column(db.String(160), nullable=True)
+    contact_info = db.Column(db.String(160), nullable=False)
+    image_url = db.Column(db.String(300), nullable=True)
+    image_data = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(20), default="open", nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
-                <div class="col-md-6">
-                  <label class="form-label fw-semibold">Contact (Email or Phone)</label>
-                  <input type="text" class="form-control" name="contact_info" value="shamim.hse1@gmail.com" required />
-                </div>
-              </div>
 
-              <div class="d-flex justify-content-end gap-2 mt-4">
-                <a href="{{ url_for('index') }}" class="btn btn-light border px-4">Cancel</a>
-                <button type="submit" class="btn btn-primary px-4 fw-semibold">Submit Report</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
+def init_db_safe():
+    try:
+        with app.app_context():
+            db.create_all()
+    except Exception as exc:
+        app.logger.warning("DB init skipped: %s", exc)
+
+
+init_db_safe()
+
+
+def admin_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get("is_admin"):
+            flash("Please log in to access the Admin Panel.", "warning")
+            return redirect(url_for("admin_login", next=request.path))
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def compute_matches(all_items):
+    open_lost = [i for i in all_items if i.item_type == "lost" and i.status == "open"]
+    open_found = [i for i in all_items if i.item_type == "found" and i.status == "open"]
+    matches = []
+    for l_item in open_lost:
+        for f_item in open_found:
+            if (l_item.category or "").lower() == (f_item.category or "").lower():
+                same_loc = (
+                    (l_item.location or "").lower() in (f_item.location or "").lower()
+                    or (f_item.location or "").lower() in (l_item.location or "").lower()
+                )
+                same_title = (
+                    (l_item.title or "").lower() in (f_item.title or "").lower()
+                    or (f_item.title or "").lower() in (l_item.title or "").lower()
+                )
+                if same_loc or same_title:
+                    matches.append(
+                        {
+                            "lost_item": l_item,
+                            "found_item": f_item,
+                            "category": l_item.category,
+                            "location": l_item.location,
+                        }
+                    )
+    return matches
+
+
+def upload_to_cloudinary(file_storage):
+    cloud_name = os.environ.get("CLOUDINARY_CLOUD_NAME")
+    upload_preset = os.environ.get(
+        "CLOUDINARY_UPLOAD_PRESET", "campus_lost_found_preset"
+    )
+    if not cloud_name or not upload_preset:
+        return None, "Cloudinary environment variables are missing on Vercel."
+
+    file_storage.stream.seek(0)
+    try:
+        resp = requests.post(
+            f"https://api.cloudinary.com/v1_1/{cloud_name}/image/upload",
+            files={
+                "file": (
+                    file_storage.filename,
+                    file_storage.stream,
+                    file_storage.mimetype or "application/octet-stream",
+                )
+            },
+            data={"upload_preset": upload_preset},
+            timeout=25,
+        )
+    except requests.RequestException as exc:
+        return None, f"Cloudinary request failed: {exc}"
+
+    if not resp.ok:
+        return None, f"Cloudinary error ({resp.status_code}): {resp.text[:200]}"
+
+    secure_url = resp.json().get("secure_url")
+    if not secure_url:
+        return None, "Cloudinary did not return a secure_url."
+    return secure_url, None
+
+
+@app.route("/")
+def index():
+    all_items = Item.query.order_by(Item.id.desc()).all()
+    match_notifications = compute_matches(all_items)
+
+    stats = {
+        "total": len(all_items),
+        "lost": sum(1 for i in all_items if i.item_type == "lost"),
+        "found": sum(1 for i in all_items if i.item_type == "found"),
+        "active_matches": len(match_notifications),
+    }
+
+    search_query = (request.args.get("q") or "").strip()
+    active_type = (request.args.get("type") or "all").strip().lower()
+    active_status = (request.args.get("status") or "all").strip().lower()
+    active_category = (request.args.get("category") or "all").strip()
+
+    filtered = all_items
+    if active_type in ("lost", "found"):
+        filtered = [i for i in filtered if i.item_type == active_type]
+    if active_status in ("open", "resolved"):
+        filtered = [i for i in filtered if i.status == active_status]
+    if active_category and active_category.lower() != "all":
+        filtered = [
+            i for i in filtered if (i.category or "").lower() == active_category.lower()
+        ]
+    if search_query:
+        q = search_query.lower()
+        filtered = [
+            i
+            for i in filtered
+            if q in (i.title or "").lower()
+            or q in (i.location or "").lower()
+            or q in (i.category or "").lower()
+            or q in (i.reporter_name or "").lower()
+            or q in (i.description or "").lower()
+        ]
+
+    return render_template(
+        "index.html",
+        items=filtered,
+        stats=stats,
+        categories=CATEGORIES,
+        active_category=active_category,
+        active_type=active_type,
+        active_status=active_status,
+        search_query=search_query,
+        match_notifications=match_notifications,
+        match_notification_count=len(match_notifications),
+        is_admin=bool(session.get("is_admin")),
+    )
+
+
+@app.route("/post", methods=["GET", "POST"])
+def post_item():
+    if request.method == "POST":
+        item_type = (request.form.get("item_type") or "lost").strip().lower()
+        category = (request.form.get("category") or "Others").strip()
+        title = (request.form.get("title") or "").strip()
+        location = (request.form.get("location") or "").strip()
+        description = (request.form.get("description") or "").strip() or None
+        reporter_name = (request.form.get("reporter_name") or "").strip() or "Anonymous"
+        contact_info = (
+            request.form.get("contact_info") or request.form.get("contact") or ""
+        ).strip()
+        image_data = (
+            request.form.get("image_data") or request.form.get("image_url") or ""
+        ).strip() or None
+
+        if item_type not in ("lost", "found"):
+            item_type = "lost"
+
+        if not title or not location or not contact_info:
+            flash("Title, location, and contact are required.", "warning")
+            return redirect(url_for("post_item"))
+
+        existing = Item.query.filter(
+            db.func.lower(Item.title) == title.lower(),
+            db.func.lower(Item.location) == location.lower(),
+            Item.status == "open",
+        ).first()
+        if existing:
+            flash(
+                "A similar open report with the same title and location already exists.",
+                "warning",
+            )
+            return redirect(url_for("post_item"))
+
+        photo_file = request.files.get("photo_file")
+        if photo_file and photo_file.filename:
+            uploaded_url, err = upload_to_cloudinary(photo_file)
+            if err:
+                flash(err, "danger")
+                return redirect(url_for("post_item"))
+            image_data = uploaded_url
+
+        new_item = Item(
+            item_type=item_type,
+            category=category,
+            title=title,
+            location=location,
+            description=description,
+            reporter_name=reporter_name,
+            contact=contact_info,
+            contact_info=contact_info,
+            image_url=image_data,
+            image_data=image_data,
+            status="open",
+        )
+        db.session.add(new_item)
+        db.session.commit()
+
+        flash("Report submitted successfully!", "success")
+        return redirect(url_for("index"))
+
+    return render_template("post_item.html", categories=CATEGORIES)
+
+
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    if request.method == "POST":
+        password = request.form.get("password") or ""
+        if check_password_hash(ADMIN_PASSWORD_HASH, password):
+            session["is_admin"] = True
+            flash("Logged in to Admin Panel.", "success")
+            return redirect(request.args.get("next") or url_for("admin_dashboard"))
+        flash("Invalid admin password.", "danger")
+    return render_template("admin_login.html")
+
+
+@app.route("/admin/logout")
+def admin_logout():
+    session.pop("is_admin", None)
+    flash("Logged out.", "info")
+    return redirect(url_for("index"))
+
+
+@app.route("/admin")
+@admin_required
+def admin_dashboard():
+    items = Item.query.order_by(Item.id.desc()).all()
+    open_count = sum(1 for i in items if i.status == "open")
+    resolved_count = sum(1 for i in items if i.status == "resolved")
+    return render_template(
+        "admin.html",
+        items=items,
+        open_count=open_count,
+        resolved_count=resolved_count,
+    )
+
+
+@app.route("/admin/item/<int:item_id>/toggle", methods=["POST"])
+@admin_required
+def admin_toggle(item_id):
+    item = Item.

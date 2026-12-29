@@ -26,10 +26,8 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)
 
-ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
-ADMIN_PASSWORD_HASH = generate_password_hash(
-    os.environ.get("ADMIN_PASSWORD", "admin123")
-)
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin123")
+ADMIN_PASSWORD_HASH = generate_password_hash(ADMIN_PASSWORD)
 
 CATEGORIES = [
     "ID Cards",
@@ -43,6 +41,8 @@ CATEGORIES = [
 
 
 class Item(db.Model):
+    __tablename__ = "item"
+
     id = db.Column(db.Integer, primary_key=True)
     item_type = db.Column(db.String(20), nullable=False)
     category = db.Column(db.String(80), nullable=False)
@@ -50,7 +50,9 @@ class Item(db.Model):
     location = db.Column(db.String(160), nullable=False)
     description = db.Column(db.Text, nullable=True)
     reporter_name = db.Column(db.String(120), nullable=True)
-    contact_info = db.Column(db.String(120), nullable=False)
+    contact = db.Column(db.String(160), nullable=True)
+    contact_info = db.Column(db.String(160), nullable=False)
+    image_url = db.Column(db.String(300), nullable=True)
     image_data = db.Column(db.Text, nullable=True)
     status = db.Column(db.String(20), default="open", nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
@@ -242,7 +244,9 @@ def post_item():
             location=location,
             description=description,
             reporter_name=reporter_name,
+            contact=contact_info,
             contact_info=contact_info,
+            image_url=image_data,
             image_data=image_data,
             status="open",
         )
@@ -258,15 +262,12 @@ def post_item():
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
     if request.method == "POST":
-        username = (request.form.get("username") or "").strip()
         password = request.form.get("password") or ""
-        if username == ADMIN_USERNAME and check_password_hash(
-            ADMIN_PASSWORD_HASH, password
-        ):
+        if check_password_hash(ADMIN_PASSWORD_HASH, password):
             session["is_admin"] = True
             flash("Logged in to Admin Panel.", "success")
             return redirect(request.args.get("next") or url_for("admin_dashboard"))
-        flash("Invalid admin credentials.", "danger")
+        flash("Invalid admin password.", "danger")
     return render_template("admin_login.html")
 
 
@@ -291,9 +292,9 @@ def admin_dashboard():
     )
 
 
-@app.route("/admin/item/<int:item_id>/resolve", methods=["POST"])
+@app.route("/admin/item/<int:item_id>/toggle", methods=["POST"])
 @admin_required
-def resolve_item(item_id):
+def admin_toggle(item_id):
     item = Item.query.get_or_404(item_id)
     item.status = "resolved" if item.status == "open" else "open"
     db.session.commit()
@@ -303,7 +304,7 @@ def resolve_item(item_id):
 
 @app.route("/admin/item/<int:item_id>/delete", methods=["POST"])
 @admin_required
-def delete_item(item_id):
+def admin_delete(item_id):
     item = Item.query.get_or_404(item_id)
     db.session.delete(item)
     db.session.commit()
