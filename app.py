@@ -206,9 +206,9 @@ def post_item():
         contact_info = (
             request.form.get("contact_info") or request.form.get("contact") or ""
         ).strip()
-        image_data = (
-            request.form.get("image_data") or request.form.get("image_url") or ""
-        ).strip() or None
+
+        raw_image_data = (request.form.get("image_data") or "").strip() or None
+        raw_image_url = (request.form.get("image_url") or "").strip() or None
 
         if item_type not in ("lost", "found"):
             item_type = "lost"
@@ -229,13 +229,23 @@ def post_item():
             )
             return redirect(url_for("post_item"))
 
+        image_url = raw_image_url
+        image_data = (
+            raw_image_data
+            if raw_image_data and raw_image_data.startswith("data:image/")
+            else None
+        )
+
         photo_file = request.files.get("photo_file")
         if photo_file and photo_file.filename:
             uploaded_url, err = upload_to_cloudinary(photo_file)
             if err:
-                flash(err, "danger")
-                return redirect(url_for("post_item"))
-            image_data = uploaded_url
+                flash(
+                    f"{err} Photo could not be uploaded; check Cloudinary env vars.",
+                    "warning",
+                )
+            else:
+                image_url = uploaded_url
 
         new_item = Item(
             item_type=item_type,
@@ -246,7 +256,7 @@ def post_item():
             reporter_name=reporter_name,
             contact=contact_info,
             contact_info=contact_info,
-            image_url=image_data,
+            image_url=image_url,
             image_data=image_data,
             status="open",
         )
