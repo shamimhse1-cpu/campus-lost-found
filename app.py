@@ -141,6 +141,30 @@ def upload_to_cloudinary(file_storage):
     return secure_url, None
 
 
+def send_match_email(to_email, subject, text_body):
+    api_key = os.environ.get("RESEND_API_KEY")
+    from_email = os.environ.get("MAIL_FROM", "onboarding@resend.dev")
+    if not api_key or not to_email or "@" not in to_email:
+        return
+    try:
+        requests.post(
+            "https://api.resend.com/emails",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "from": from_email,
+                "to": [to_email],
+                "subject": subject,
+                "text": text_body,
+            },
+            timeout=10,
+        )
+    except requests.RequestException as exc:
+        app.logger.warning("Match email failed: %s", exc)
+
+
 @app.route("/")
 def index():
     all_items = Item.query.order_by(Item.id.desc()).all()
@@ -262,6 +286,24 @@ def post_item():
         )
         db.session.add(new_item)
         db.session.commit()
+
+        all_items = Item.query.order_by(Item.id.desc()).all()
+        for m in compute_matches(all_items):
+            l_item = m["lost_item"]
+            f_item = m["found_item"]
+            if new_item.id in (l_item.id, f_item.id):
+                body = (
+                    f"Possible match found on Campus Lost & Found!\n"
+                    f"Category: {m['category']} | Location: {m['location']}\n"
+                    f"Lost: #{l_item.id} {l_item.title} ({l_item.contact_info})\n"
+                    f"Found: #{f_item.id} {f_item.title} ({f_item.contact_info})"
+                )
+                send_match_email(
+                    l_item.contact_info, "Possible Lost & Found Match", body
+                )
+                send_match_email(
+                    f_item.contact_info, "Possible Lost & Found Match", body
+                )
 
         flash("Report submitted successfully!", "success")
         return redirect(url_for("index"))
