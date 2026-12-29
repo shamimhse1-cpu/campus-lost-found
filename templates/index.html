@@ -166,6 +166,45 @@
         {% endfor %}
       {% endif %}
     {% endwith %}
+          {% set total_posts = stats.total if stats is defined and stats.total is defined else (all_items | length) %}
+    {% set lost_total = stats.lost if stats is defined and stats.lost is defined else (all_items | selectattr('item_type', 'equalto', 'lost') | list | length) %}
+    {% set found_total = stats.found if stats is defined and stats.found is defined else (all_items | selectattr('item_type', 'equalto', 'found') | list | length) %}
+    {% set matches_total = stats.active_matches if stats is defined and stats.active_matches is defined else (notifs | length) %}
+
+    <div class="row g-3 mb-4">
+      <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm rounded-3 h-100">
+          <div class="card-body py-3 px-3">
+            <div class="text-muted small">Total Posts</div>
+            <div class="fs-4 fw-bold text-dark">{{ total_posts }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm rounded-3 h-100">
+          <div class="card-body py-3 px-3">
+            <div class="text-muted small">Lost Items</div>
+            <div class="fs-4 fw-bold text-danger">{{ lost_total }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm rounded-3 h-100">
+          <div class="card-body py-3 px-3">
+            <div class="text-muted small">Found Items</div>
+            <div class="fs-4 fw-bold text-success">{{ found_total }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm rounded-3 h-100">
+          <div class="card-body py-3 px-3">
+            <div class="text-muted small">Active Matches</div>
+            <div class="fs-4 fw-bold text-primary">{{ matches_total }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <div class="category-sticky mb-4">
       <div class="d-flex flex-wrap gap-2">
