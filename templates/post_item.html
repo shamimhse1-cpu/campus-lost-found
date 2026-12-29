@@ -32,13 +32,14 @@
         <h4 class="fw-bold mb-1">Report a Lost or Found Item</h4>
         <p class="text-muted small mb-4">Photo is optional for Lost items—category placeholders will display automatically.</p>
 
-        <form method="POST" action="{{ url_for('post_item') }}">
+        <<form method="POST" action="{{ url_for('post_item') }}" enctype="multipart/form-data">
           <div class="row g-3">
             <div class="col-md-6">
               <label class="form-label fw-semibold">Report Type</label>
               <select class="form-select" name="item_type" required>
                 <option value="lost">Lost</option>
                 <option value="found">Found</option>
+                <option value="Others">Others</option>
               </select>
             </div>
             <div class="col-md-6">
@@ -53,6 +54,12 @@
               </select>
             </div>
             <div class="col-12">
+              <div class="col-md-6">
+              <label class="form-label fw-semibold">Upload Photo (Optional)</label>
+             <input type="file" class="form-control" name="photo_file" accept="image/*">
+             <div class="form-text">Saved permanently to Cloudinary; leave blank for category icon.</div>
+            <input type="url" class="form-control mt-2" name="image_url" placeholder="Or paste Photo URL (optional)">
+            </div>
               <label class="form-label fw-semibold">Item Title</label>
               <input type="text" class="form-control" name="title" placeholder="e.g., Student ID Card, Bunch of Keys" required>
             </div>
